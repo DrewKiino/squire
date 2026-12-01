@@ -11,33 +11,20 @@ use crate::run_cost::list_price_usd_of_a_finished_run;
 pub struct Kind {
     pub asked_for_as: &'static str,
     pub what_it_does: &'static str,
-    instructions_when_not_built_into_claude: Option<&'static str>,
     tools: &'static [&'static str],
 }
 
-pub const KINDS_SQUIRE_LAUNCHES: [Kind; 2] = [
-    Kind {
-        asked_for_as: "Explore",
-        what_it_does: "searches and reads code",
-        instructions_when_not_built_into_claude: None,
-        tools: &["Bash", "Read", "Grep", "Glob"],
-    },
-    Kind {
-        asked_for_as: "reviewer",
-        what_it_does: "reviews or challenges a code change from the task handed to it, reading code with git and the shell",
-        instructions_when_not_built_into_claude: Some(
-            "You review a code change for the Lead Agent. Everything you need is in your task: the commits, the clone, the items and the bar. Read code with git show at the named commits. Write only the result file your task names. Never write code comments or em dashes.",
-        ),
-        tools: &["Bash", "Read"],
-    },
-];
+pub const KINDS_SQUIRE_LAUNCHES: [Kind; 1] = [Kind {
+    asked_for_as: "Explore",
+    what_it_does: "searches and reads code",
+    tools: &["Bash", "Read", "Grep", "Glob"],
+}];
 
 const HOW_EVERY_AGENT_WORKS: &str = "\n\nHow to work: make every independent tool call in the same turn. Send all the searches you can think of together, then all the reads together, never one call per turn.\n";
 const MODEL_EVERY_AGENT_RUNS_ON: &str = "claude-opus-5-5";
 const EFFORT_EVERY_AGENT_RUNS_AT: &str = "high";
 const NO_MCP_SERVERS: &str = "{\"mcpServers\":{}}";
 const NO_MCP_SERVERS_FILE: &str = "no-mcp-servers.json";
-const OWN_INSTRUCTIONS_FILE: &str = "own-instructions.json";
 const AN_AGENT_STILL_RUNNING_AFTER_THIS_IS_STOPPED: Duration = Duration::from_secs(3600);
 const TIME_BETWEEN_LOOKS_AT_AN_AGENT: Duration = Duration::from_millis(500);
 
@@ -86,18 +73,7 @@ pub fn report_of_a_launched_agent(runs_folder: &Path, arguments: &Value) -> Resu
     let mut claude = Command::new("claude");
     claude
         .arg("-p")
-        .arg(format!("{brief}{HOW_EVERY_AGENT_WORKS}"));
-    if let Some(instructions) = kind.instructions_when_not_built_into_claude {
-        let name = kind.asked_for_as;
-        written(
-            OWN_INSTRUCTIONS_FILE,
-            &json!({name: {"description": kind.what_it_does, "prompt": instructions}}).to_string(),
-        )?;
-        claude
-            .arg("--agents")
-            .arg(run_folder.join(OWN_INSTRUCTIONS_FILE));
-    }
-    claude
+        .arg(format!("{brief}{HOW_EVERY_AGENT_WORKS}"))
         .args(["--agent", kind.asked_for_as])
         .args(["--model", MODEL_EVERY_AGENT_RUNS_ON])
         .args(["--effort", EFFORT_EVERY_AGENT_RUNS_AT])
