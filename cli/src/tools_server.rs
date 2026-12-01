@@ -5,14 +5,13 @@ use std::thread;
 
 use serde_json::{json, Value};
 
-use crate::launched_agent::{report_of_a_launched_agent, KIND_THAT_GETS_A_READER};
+use crate::launched_agent::{report_of_a_launched_agent, KINDS_SQUIRE_LAUNCHES};
 
 const SERVER_NAME: &str = "squire";
 const TOOL_NAME: &str = "launch_agent";
 const PROTOCOL_VERSION_WHEN_THE_CLIENT_NAMES_NONE: &str = "2025-06-18";
 const JSON_RPC_VERSION: &str = "2.0";
 const METHOD_NOT_FOUND: i64 = -32601;
-const WHAT_THE_TOOL_IS_FOR: &str = "Launch an Explore agent, which searches and reads code and returns its final report. Use it wherever instructions ask for an Explore agent. Agents that do not depend on each other can be launched in the same turn and run at the same time.";
 
 pub fn serve_launch_agent(runs_folder: &Path) {
     let standard_output = Arc::new(Mutex::new(std::io::stdout()));
@@ -73,7 +72,22 @@ fn write_reply(standard_output: &Mutex<std::io::Stdout>, reply: &Value) {
     let _ = writeln!(standard_output, "{reply}").and_then(|()| standard_output.flush());
 }
 
+fn what_the_tool_is_for() -> String {
+    let what_each_kind_does = KINDS_SQUIRE_LAUNCHES
+        .iter()
+        .map(|kind| format!("{} {}.", kind.asked_for_as, kind.what_it_does))
+        .collect::<Vec<_>>()
+        .join(" ");
+    format!(
+        "Launch an agent and return its final report. Use it wherever instructions ask for one of these kinds of agent. {what_each_kind_does} Agents that do not depend on each other can be launched in the same turn and run at the same time."
+    )
+}
+
 fn answer_to(method: &str, parameters: &Value) -> Option<Value> {
+    let kinds = KINDS_SQUIRE_LAUNCHES
+        .iter()
+        .map(|kind| kind.asked_for_as)
+        .collect::<Vec<_>>();
     match method {
         "initialize" => Some(json!({
             "protocolVersion": parameters
@@ -82,19 +96,19 @@ fn answer_to(method: &str, parameters: &Value) -> Option<Value> {
                 .unwrap_or(PROTOCOL_VERSION_WHEN_THE_CLIENT_NAMES_NONE),
             "capabilities": {"tools": {}},
             "serverInfo": {"name": SERVER_NAME, "version": env!("CARGO_PKG_VERSION")},
-            "instructions": WHAT_THE_TOOL_IS_FOR,
+            "instructions": what_the_tool_is_for(),
         })),
         "ping" => Some(json!({})),
         "tools/list" => Some(json!({"tools": [{
             "name": TOOL_NAME,
-            "description": WHAT_THE_TOOL_IS_FOR,
+            "description": what_the_tool_is_for(),
             "annotations": {"readOnlyHint": true},
             "inputSchema": {
                 "type": "object",
                 "properties": {
                     "description": {"type": "string", "description": "A short (3-5 word) description of the task"},
                     "prompt": {"type": "string", "description": "The task for the agent to perform"},
-                    "subagent_type": {"type": "string", "enum": [KIND_THAT_GETS_A_READER], "description": "The type of agent to launch"}
+                    "subagent_type": {"type": "string", "enum": kinds, "description": "The kind of agent to launch"}
                 },
                 "required": ["description", "prompt", "subagent_type"]
             }

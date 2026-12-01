@@ -8,30 +8,59 @@ use serde_json::{json, Value};
 
 use crate::run_cost::list_price_usd_of_a_finished_run;
 
-const HOW_A_READER_WORKS: &str = "\n\nHow to work: make every independent tool call in the same turn. Send all the searches you can think of together, then all the reads together, never one call per turn.\n";
-pub const KIND_THAT_GETS_A_READER: &str = "Explore";
-const READER_MODEL: &str = "claude-opus-5-5";
-const READER_EFFORT: &str = "high";
-const READER_TOOLS: &str = "Bash,Read,Grep,Glob";
-const READER_TOOLS_ALLOWED: &str = "Bash Read Grep Glob";
-const NO_MCP_SERVERS: &str = "{\"mcpServers\":{}}";
-const NO_MCP_SERVERS_FILE: &str = "no-mcp-servers.json";
-const LONGEST_A_READER_MAY_RUN: Duration = Duration::from_secs(900);
-const TIME_BETWEEN_LOOKS_AT_A_READER: Duration = Duration::from_millis(500);
-
-pub fn report_of_a_launched_agent(runs_folder: &Path, arguments: &Value) -> Result<String, String> {
-    match arguments.get("subagent_type").and_then(Value::as_str) {
-        Some(KIND_THAT_GETS_A_READER) => report_of_a_launched_reader(runs_folder, arguments),
-        Some(another_kind) => Err(format!(
-            "squire launches {KIND_THAT_GETS_A_READER} agents only so far, and {another_kind} is not one of them"
-        )),
-        None => Err(format!(
-            "launch_agent needs a subagent_type, and {KIND_THAT_GETS_A_READER} is the only one squire launches so far"
-        )),
-    }
+pub struct Kind {
+    pub asked_for_as: &'static str,
+    pub what_it_does: &'static str,
+    instructions_when_not_built_into_claude: Option<&'static str>,
+    tools: &'static [&'static str],
 }
 
-fn report_of_a_launched_reader(runs_folder: &Path, arguments: &Value) -> Result<String, String> {
+pub const KINDS_SQUIRE_LAUNCHES: [Kind; 2] = [
+    Kind {
+        asked_for_as: "Explore",
+        what_it_does: "searches and reads code",
+        instructions_when_not_built_into_claude: None,
+        tools: &["Bash", "Read", "Grep", "Glob"],
+    },
+    Kind {
+        asked_for_as: "reviewer",
+        what_it_does: "reviews or challenges a code change from the task handed to it, reading code with git and the shell",
+        instructions_when_not_built_into_claude: Some(
+            "You review a code change for the Lead Agent. Everything you need is in your task: the commits, the clone, the items and the bar. Read code with git show at the named commits. Write only the result file your task names. Never write code comments or em dashes.",
+        ),
+        tools: &["Bash", "Read"],
+    },
+];
+
+const HOW_EVERY_AGENT_WORKS: &str = "\n\nHow to work: make every independent tool call in the same turn. Send all the searches you can think of together, then all the reads together, never one call per turn.\n";
+const MODEL_EVERY_AGENT_RUNS_ON: &str = "claude-opus-5-5";
+const EFFORT_EVERY_AGENT_RUNS_AT: &str = "high";
+const NO_MCP_SERVERS: &str = "{\"mcpServers\":{}}";
+const NO_MCP_SERVERS_FILE: &str = "no-mcp-servers.json";
+const OWN_INSTRUCTIONS_FILE: &str = "own-instructions.json";
+const AN_AGENT_STILL_RUNNING_AFTER_THIS_IS_STOPPED: Duration = Duration::from_secs(3600);
+const TIME_BETWEEN_LOOKS_AT_AN_AGENT: Duration = Duration::from_millis(500);
+
+pub fn report_of_a_launched_agent(runs_folder: &Path, arguments: &Value) -> Result<String, String> {
+    let kinds_squire_launches = KINDS_SQUIRE_LAUNCHES
+        .iter()
+        .map(|kind| kind.asked_for_as)
+        .collect::<Vec<_>>()
+        .join(", ");
+    let asked_for = arguments
+        .get("subagent_type")
+        .and_then(Value::as_str)
+        .ok_or_else(|| {
+            format!("launch_agent needs a subagent_type, one of: {kinds_squire_launches}")
+        })?;
+    let kind = KINDS_SQUIRE_LAUNCHES
+        .iter()
+        .find(|kind| kind.asked_for_as == asked_for)
+        .ok_or_else(|| {
+            format!(
+                "squire launches these kinds so far: {kinds_squire_launches}. {asked_for} is not one of them"
+            )
+        })?;
     let brief = arguments
         .get("prompt")
         .and_then(Value::as_str)
@@ -50,50 +79,55 @@ fn report_of_a_launched_reader(runs_folder: &Path, arguments: &Value) -> Result<
         &json!({"asked": arguments, "launched_from": launched_from}).to_string(),
     )?;
     written(NO_MCP_SERVERS_FILE, NO_MCP_SERVERS)?;
-    let no_mcp_servers_file = run_folder.join(NO_MCP_SERVERS_FILE);
     let report_file =
         fs::File::create(run_folder.join("result.json")).map_err(|error| error.to_string())?;
     let errors_file =
         fs::File::create(run_folder.join("stderr.txt")).map_err(|error| error.to_string())?;
-    let started = Instant::now();
-    let mut reader = Command::new("claude")
+    let mut claude = Command::new("claude");
+    claude
         .arg("-p")
-        .arg(format!("{brief}{HOW_A_READER_WORKS}"))
-        .args(["--agent", KIND_THAT_GETS_A_READER])
-        .args(["--model", READER_MODEL, "--effort", READER_EFFORT])
-        .args([
-            "--setting-sources",
-            "",
-            "--strict-mcp-config",
-            "--mcp-config",
-        ])
-        .arg(&no_mcp_servers_file)
-        .args([
-            "--tools",
-            READER_TOOLS,
-            "--allowedTools",
-            READER_TOOLS_ALLOWED,
-        ])
+        .arg(format!("{brief}{HOW_EVERY_AGENT_WORKS}"));
+    if let Some(instructions) = kind.instructions_when_not_built_into_claude {
+        let name = kind.asked_for_as;
+        written(
+            OWN_INSTRUCTIONS_FILE,
+            &json!({name: {"description": kind.what_it_does, "prompt": instructions}}).to_string(),
+        )?;
+        claude
+            .arg("--agents")
+            .arg(run_folder.join(OWN_INSTRUCTIONS_FILE));
+    }
+    claude
+        .args(["--agent", kind.asked_for_as])
+        .args(["--model", MODEL_EVERY_AGENT_RUNS_ON])
+        .args(["--effort", EFFORT_EVERY_AGENT_RUNS_AT])
+        .args(["--setting-sources", "", "--strict-mcp-config"])
+        .arg("--mcp-config")
+        .arg(run_folder.join(NO_MCP_SERVERS_FILE))
+        .args(["--tools", &kind.tools.join(",")])
+        .args(["--allowedTools", &kind.tools.join(" ")])
         .args(["--session-id", &session_id, "--output-format", "json"])
         .current_dir(&launched_from)
         .stdin(Stdio::null())
         .stdout(report_file)
-        .stderr(errors_file)
+        .stderr(errors_file);
+    let started = Instant::now();
+    let mut agent = claude
         .spawn()
         .map_err(|error| format!("claude cannot be started: {error}"))?;
     let ended = loop {
-        if let Some(ended) = reader.try_wait().map_err(|error| error.to_string())? {
+        if let Some(ended) = agent.try_wait().map_err(|error| error.to_string())? {
             break ended;
         }
-        if started.elapsed() > LONGEST_A_READER_MAY_RUN {
-            let _ = reader.kill();
-            let _ = reader.wait();
+        if started.elapsed() > AN_AGENT_STILL_RUNNING_AFTER_THIS_IS_STOPPED {
+            let _ = agent.kill();
+            let _ = agent.wait();
             return Err(format!(
                 "the agent was stopped after {} seconds",
-                LONGEST_A_READER_MAY_RUN.as_secs()
+                AN_AGENT_STILL_RUNNING_AFTER_THIS_IS_STOPPED.as_secs()
             ));
         }
-        thread::sleep(TIME_BETWEEN_LOOKS_AT_A_READER);
+        thread::sleep(TIME_BETWEEN_LOOKS_AT_AN_AGENT);
     };
     let cost = match list_price_usd_of_a_finished_run(&session_id) {
         Ok(list_price_usd) => json!({"list_price_usd": list_price_usd}),
