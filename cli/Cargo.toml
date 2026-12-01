@@ -6,4 +6,4 @@ edition = "2021"
 [dependencies]
 clap = { version = "4.6", features = ["derive"] }
 serde_json = "1"
-reeve = { path = "../../reeve/cli" }
+reeve = { git = "ssh://git@github.com/DrewKiino/reeve.git", rev = "e4541f06a67958e26d5479b0f0573fb28195a6c0" }

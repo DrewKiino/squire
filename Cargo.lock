@@ -257,6 +257,7 @@ dependencies = [
 [[package]]
 name = "reeve"
 version = "0.1.0"
+source = "git+ssh://git@github.com/DrewKiino/reeve.git?rev=e4541f06a67958e26d5479b0f0573fb28195a6c0#e4541f06a67958e26d5479b0f0573fb28195a6c0"
 dependencies = [
  "clap",
  "regex",

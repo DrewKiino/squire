@@ -27,7 +27,7 @@ make lint
 make build    # target/release/squire
 ```
 
-squire uses reeve as a library, from the folder `reeve` beside this one.
+squire uses reeve as a library, taken from reeve's repository at the commit `cli/Cargo.toml` names.
 
 ## Use
 
