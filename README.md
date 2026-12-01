@@ -6,19 +6,23 @@ A session calls `launch_agent` with a `description`, a `prompt` and a `subagent_
 
 ## What it launches
 
-One kind so far: `Explore`, an agent that searches and reads code. Any other `subagent_type` is refused by name. A kind is added once it has been measured against the agent it replaces.
+Two kinds so far. Any other `subagent_type` is refused by name. A kind is added once it has been measured against the agent it replaces.
 
-An `Explore` agent:
+| Kind | What it does | Tools | Instructions |
+|---|---|---|---|
+| `Explore` | searches and reads code | Bash, Read, Grep, Glob | the Explore agent built into `claude` |
+| `reviewer` | reviews or challenges a code change from the task handed to it | Bash, Read | its own, held in squire |
+
+Every agent:
 
 - starts with no settings, no memory and no MCP servers
-- has the tools Bash, Read, Grep and Glob
 - runs on Opus 5.5 at high effort
 - runs in the folder the session runs in
 - is stopped if it is still running after an hour
 
-squire adds one instruction to its prompt: make every independent tool call in the same turn, all the searches together and then all the reads together.
+squire adds one instruction to every prompt: make every independent tool call in the same turn, all the searches together and then all the reads together.
 
-The measurements behind these choices are in reeve's README.
+The measurements behind each kind are in reeve's README: the seventh to ninth tests for `Explore`, the tenth for `reviewer`.
 
 ## Build
 
@@ -52,4 +56,6 @@ Each launch gets a folder under `~/.squire/runs`, or under `--runs`, named by th
 | `cost.json` | the seconds the run took and its cost at list prices |
 | `stderr.txt` | what `claude` wrote to standard error |
 | `no-mcp-servers.json` | the empty MCP configuration the agent started with |
+| `own-instructions.json` | the kind's instructions, for a kind not built into `claude` |
+
 The cost comes from reeve: squire has reeve read the run's transcript into reeve's store at `~/.reeve/reeve.sqlite` and asks it for the session's cost. When the cost cannot be read, `cost.json` says why.
