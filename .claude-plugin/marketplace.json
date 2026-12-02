@@ -1,0 +1,14 @@
+{
+  "name": "squire",
+  "owner": {
+    "name": "squire"
+  },
+  "description": "squire for Claude Code: launch each subagent with only what its job needs.",
+  "plugins": [
+    {
+      "name": "squire",
+      "source": "./plugin",
+      "description": "Gives a session launch_agent, which starts Explore, reviewer and general-purpose agents as lean separate runs."
+    }
+  ]
+}

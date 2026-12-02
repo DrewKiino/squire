@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "squire": {
+      "command": "${CLAUDE_PLUGIN_ROOT}/bin/squire",
+      "args": ["tools"]
+    }
+  }
+}

@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::Mutex;
 use std::thread;
 use std::time::{Duration, Instant};
@@ -14,11 +14,13 @@ use crate::tool_hooks::tool_hooks_a_session_in_this_folder_runs;
 pub struct Kind {
     pub asked_for_as: &'static str,
     pub what_it_does: &'static str,
+    pub changes_files: bool,
     instructions: Instructions,
     tools: &'static [&'static str],
     runs_the_tool_hooks_of_a_session: bool,
     takes_more_messages: bool,
     stopped_when_still_running_after: Option<Duration>,
+    the_call_returns: TheCallReturns,
 }
 
 enum Instructions {
@@ -27,24 +29,28 @@ enum Instructions {
     OfAPlainClaudeRun,
 }
 
-pub struct ReportOfAnAgent {
-    pub report: String,
-    pub id_that_sends_it_another_message: Option<String>,
+#[derive(PartialEq)]
+enum TheCallReturns {
+    TheReportOnceTheAgentEnds,
+    AsSoonAsTheAgentIsAtWork,
 }
 
 pub const KINDS_SQUIRE_LAUNCHES: [Kind; 3] = [
     Kind {
         asked_for_as: "Explore",
         what_it_does: "searches and reads code",
+        changes_files: false,
         instructions: Instructions::OfTheAgentBuiltIntoClaudeUnderTheKindsName,
         tools: &["Bash", "Read", "Grep", "Glob"],
         runs_the_tool_hooks_of_a_session: false,
         takes_more_messages: false,
         stopped_when_still_running_after: Some(Duration::from_secs(3600)),
+        the_call_returns: TheCallReturns::TheReportOnceTheAgentEnds,
     },
     Kind {
         asked_for_as: "reviewer",
         what_it_does: "reviews or challenges a code change from the task handed to it, reading code with git and the shell",
+        changes_files: false,
         instructions: Instructions::HeldInSquire(
             "You review a code change for the Lead Agent. Everything you need is in your task: the commits, the clone, the items and the bar. Read code with git show at the named commits. Write only the result file your task names. Never write code comments or em dashes.",
         ),
@@ -52,15 +58,18 @@ pub const KINDS_SQUIRE_LAUNCHES: [Kind; 3] = [
         runs_the_tool_hooks_of_a_session: false,
         takes_more_messages: false,
         stopped_when_still_running_after: Some(Duration::from_secs(3600)),
+        the_call_returns: TheCallReturns::TheReportOnceTheAgentEnds,
     },
     Kind {
         asked_for_as: "general-purpose",
-        what_it_does: "does a job that changes files, such as writing code and running builds, with Bash, Read, Edit, Write, Grep and Glob and nothing else: no MCP tools, no skills, no web and no agents of its own. Each launch of one returns an id, and a later call that passes that id as continue_agent sends the same agent another message with everything it read and did still in view",
+        what_it_does: "does a job that changes files, such as writing code and running builds, with Bash, Read, Edit, Write, Grep and Glob and nothing else: no MCP tools, no skills, no web and no agents of its own. The call returns as soon as the agent is at work, with its id and the command that returns its report when it ends. A later call that passes that id as continue_agent sends the same agent another message with everything it read and did still in view",
+        changes_files: true,
         instructions: Instructions::OfAPlainClaudeRun,
         tools: &["Bash", "Read", "Edit", "Write", "Grep", "Glob"],
         runs_the_tool_hooks_of_a_session: true,
         takes_more_messages: true,
         stopped_when_still_running_after: None,
+        the_call_returns: TheCallReturns::AsSoonAsTheAgentIsAtWork,
     },
 ];
 
@@ -74,6 +83,8 @@ const NO_MCP_SERVERS_FILE: &str = "no-mcp-servers.json";
 const OWN_INSTRUCTIONS_FILE: &str = "own-instructions.json";
 const TOOL_HOOKS_FILE: &str = "tool-hooks.json";
 const WHAT_WAS_ASKED_FILE: &str = "asked.json";
+const WHAT_CLAUDE_PRINTED_FILE: &str = "result.json";
+const FILE_LOCKED_WHILE_THE_AGENT_WORKS: &str = "at-work.lock";
 const LATER_MESSAGE_FOLDER_PREFIX: &str = "message-";
 const NUMBER_OF_THE_FIRST_LATER_MESSAGE: usize = 2;
 const TIME_BETWEEN_LOOKS_AT_AN_AGENT: Duration = Duration::from_millis(500);
@@ -93,10 +104,17 @@ struct MessageToAnAgent<'asked> {
     folder_the_agent_runs_in: PathBuf,
 }
 
-pub fn report_of_a_launched_agent(
-    runs_folder: &Path,
-    arguments: &Value,
-) -> Result<ReportOfAnAgent, String> {
+pub struct AgentAtWork {
+    pub agent_id: String,
+    kind: &'static Kind,
+    folder_of_its_record: PathBuf,
+    agent: Child,
+    started: Instant,
+    _one_message_at_a_time: OneMessageAtATime,
+    _locked_until_the_agent_ends: fs::File,
+}
+
+pub fn agent_set_to_work(runs_folder: &Path, arguments: &Value) -> Result<AgentAtWork, String> {
     let kinds_squire_launches = KINDS_SQUIRE_LAUNCHES
         .iter()
         .map(|kind| kind.asked_for_as)
@@ -139,105 +157,27 @@ pub fn report_of_a_launched_agent(
             later_message_to(runs_folder, agent_id, kind, text)?
         }
     };
-    let _working_until_this_returns = OneMessageAtATime::taken_for(&message.agent_id)?;
-    fs::create_dir_all(&message.folder_of_its_record).map_err(|error| {
-        format!(
-            "{} cannot be made: {error}",
-            message.folder_of_its_record.display()
-        )
-    })?;
-    fs::write(
-        message.folder_of_its_record.join(WHAT_WAS_ASKED_FILE),
-        json!({"asked": arguments, "launched_from": message.folder_the_agent_runs_in}).to_string(),
-    )
-    .map_err(|error| format!("{WHAT_WAS_ASKED_FILE} cannot be written: {error}"))?;
-    let report = report_after_the_agent_worked_on(kind, &message)?;
-    Ok(ReportOfAnAgent {
-        report,
-        id_that_sends_it_another_message: kind
-            .takes_more_messages
-            .then(|| message.agent_id.clone()),
-    })
-}
-
-fn later_message_to<'asked>(
-    runs_folder: &Path,
-    agent_id: &str,
-    kind_asked_for: &Kind,
-    text: &'asked str,
-) -> Result<MessageToAnAgent<'asked>, String> {
-    let no_such_agent = || format!("squire launched no agent with the id {agent_id}");
-    let is_shaped_like_an_id_squire_makes = !agent_id.is_empty()
-        && agent_id
-            .chars()
-            .all(|character| character.is_ascii_hexdigit() || character == '-');
-    if !is_shaped_like_an_id_squire_makes {
-        return Err(no_such_agent());
-    }
-    let folder_of_the_agent = runs_folder.join(agent_id);
-    let first_asked: Value = fs::read_to_string(folder_of_the_agent.join(WHAT_WAS_ASKED_FILE))
-        .ok()
-        .and_then(|first_asked| serde_json::from_str(&first_asked).ok())
-        .ok_or_else(no_such_agent)?;
-    let kind_of_the_agent = first_asked
-        .pointer("/asked/subagent_type")
-        .and_then(Value::as_str)
-        .ok_or_else(no_such_agent)?;
-    if kind_of_the_agent != kind_asked_for.asked_for_as {
-        return Err(format!(
-            "the agent {agent_id} was launched with subagent_type {kind_of_the_agent}, not {}",
-            kind_asked_for.asked_for_as
-        ));
-    }
-    if !kind_asked_for.takes_more_messages {
-        return Err(format!(
-            "an agent launched with subagent_type {kind_of_the_agent} takes one message only, so launch a new one"
-        ));
-    }
-    let folder_the_agent_runs_in = first_asked
-        .get("launched_from")
-        .and_then(Value::as_str)
-        .map(PathBuf::from)
-        .ok_or_else(no_such_agent)?;
-    let later_messages_so_far = fs::read_dir(&folder_of_the_agent)
-        .map_err(|error| {
-            format!(
-                "{} cannot be listed: {error}",
-                folder_of_the_agent.display()
-            )
-        })?
-        .filter_map(Result::ok)
-        .filter(|entry| {
-            entry
-                .file_name()
-                .to_string_lossy()
-                .starts_with(LATER_MESSAGE_FOLDER_PREFIX)
-        })
-        .count();
-    Ok(MessageToAnAgent {
-        which: Message::Later,
-        text,
-        agent_id: agent_id.to_owned(),
-        folder_of_its_record: folder_of_the_agent.join(format!(
-            "{LATER_MESSAGE_FOLDER_PREFIX}{}",
-            NUMBER_OF_THE_FIRST_LATER_MESSAGE + later_messages_so_far
-        )),
-        folder_the_agent_runs_in,
-    })
-}
-
-fn report_after_the_agent_worked_on(
-    kind: &Kind,
-    message: &MessageToAnAgent,
-) -> Result<String, String> {
+    let one_message_at_a_time = OneMessageAtATime::taken_for(&message.agent_id)?;
     let record = &message.folder_of_its_record;
+    fs::create_dir_all(record)
+        .map_err(|error| format!("{} cannot be made: {error}", record.display()))?;
     let written = |name: &str, text: &str| {
         fs::write(record.join(name), text)
             .map_err(|error| format!("{name} cannot be written: {error}"))
     };
+    written(
+        WHAT_WAS_ASKED_FILE,
+        &json!({"asked": arguments, "launched_from": message.folder_the_agent_runs_in}).to_string(),
+    )?;
+    let locked_until_the_agent_ends =
+        fs::File::create(record.join(FILE_LOCKED_WHILE_THE_AGENT_WORKS))
+            .and_then(|file| file.lock().map(|()| file))
+            .map_err(|error| {
+                format!("{FILE_LOCKED_WHILE_THE_AGENT_WORKS} cannot be locked: {error}")
+            })?;
     written(NO_MCP_SERVERS_FILE, NO_MCP_SERVERS)?;
-    let report_file =
-        fs::File::create(record.join("result.json")).map_err(|error| error.to_string())?;
+    let report_file = fs::File::create(record.join(WHAT_CLAUDE_PRINTED_FILE))
+        .map_err(|error| error.to_string())?;
     let errors_file =
         fs::File::create(record.join("stderr.txt")).map_err(|error| error.to_string())?;
     let mut claude = Command::new("claude");
@@ -290,37 +230,85 @@ fn report_after_the_agent_worked_on(
         .stdout(report_file)
         .stderr(errors_file);
     let started = Instant::now();
-    let mut agent = claude
+    let agent = claude
         .spawn()
         .map_err(|error| format!("claude cannot be started: {error}"))?;
-    let ended = loop {
-        if let Some(ended) = agent.try_wait().map_err(|error| error.to_string())? {
-            break ended;
-        }
-        if let Some(longest_run) = kind.stopped_when_still_running_after {
-            if started.elapsed() > longest_run {
-                let _ = agent.kill();
-                let _ = agent.wait();
-                return Err(format!(
-                    "the agent was stopped after {} seconds",
-                    longest_run.as_secs()
-                ));
+    Ok(AgentAtWork {
+        kind,
+        folder_of_its_record: message.folder_of_its_record,
+        agent_id: message.agent_id,
+        agent,
+        started,
+        _one_message_at_a_time: one_message_at_a_time,
+        _locked_until_the_agent_ends: locked_until_the_agent_ends,
+    })
+}
+
+impl AgentAtWork {
+    pub fn the_call_returns_before_it_ends(&self) -> bool {
+        self.kind.the_call_returns == TheCallReturns::AsSoonAsTheAgentIsAtWork
+    }
+
+    pub fn takes_more_messages(&self) -> bool {
+        self.kind.takes_more_messages
+    }
+
+    pub fn report_when_it_ends(mut self) -> Result<String, String> {
+        let ended = loop {
+            if let Some(ended) = self.agent.try_wait().map_err(|error| error.to_string())? {
+                break ended;
             }
-        }
-        thread::sleep(TIME_BETWEEN_LOOKS_AT_AN_AGENT);
+            if let Some(longest_run) = self.kind.stopped_when_still_running_after {
+                if self.started.elapsed() > longest_run {
+                    let _ = self.agent.kill();
+                    let _ = self.agent.wait();
+                    return Err(format!(
+                        "the agent was stopped after {} seconds",
+                        longest_run.as_secs()
+                    ));
+                }
+            }
+            thread::sleep(TIME_BETWEEN_LOOKS_AT_AN_AGENT);
+        };
+        let cost = match list_price_usd_of_a_finished_run(&self.agent_id) {
+            Ok(list_price_usd) => json!({"list_price_usd": list_price_usd}),
+            Err(why_not) => json!({"not_recorded": why_not}),
+        };
+        fs::write(
+            self.folder_of_its_record.join("cost.json"),
+            json!({"seconds": self.started.elapsed().as_secs(), "cost": cost}).to_string(),
+        )
+        .map_err(|error| format!("cost.json cannot be written: {error}"))?;
+        report_in(&self.folder_of_its_record, Some(ended))
+    }
+}
+
+pub fn report_once_an_agent_ended(runs_folder: &Path, agent_id: &str) -> Result<String, String> {
+    let folder_of_the_agent = folder_of_an_agent_squire_launched(runs_folder, agent_id)?;
+    let record_of_its_newest_message = match later_messages_sent_to(&folder_of_the_agent)? {
+        0 => folder_of_the_agent,
+        later_messages => folder_of_the_agent.join(format!(
+            "{LATER_MESSAGE_FOLDER_PREFIX}{}",
+            NUMBER_OF_THE_FIRST_LATER_MESSAGE + later_messages - 1
+        )),
     };
-    let cost = match list_price_usd_of_a_finished_run(&message.agent_id) {
-        Ok(list_price_usd) => json!({"list_price_usd": list_price_usd}),
-        Err(why_not) => json!({"not_recorded": why_not}),
+    fs::File::open(record_of_its_newest_message.join(FILE_LOCKED_WHILE_THE_AGENT_WORKS))
+        .and_then(|locked_while_the_agent_works| locked_while_the_agent_works.lock_shared())
+        .map_err(|error| {
+            format!("the end of the agent {agent_id} cannot be waited for: {error}")
+        })?;
+    report_in(&record_of_its_newest_message, None)
+}
+
+fn report_in(record: &Path, exit_of_claude: Option<ExitStatus>) -> Result<String, String> {
+    let how_the_run_ended = match exit_of_claude {
+        Some(exit_of_claude) => format!("the agent ended with {exit_of_claude}"),
+        None => "squire stopped waiting on the agent".to_owned(),
     };
-    written(
-        "cost.json",
-        &json!({"seconds": started.elapsed().as_secs(), "cost": cost}).to_string(),
-    )?;
-    let outcome_text =
-        fs::read_to_string(record.join("result.json")).map_err(|error| error.to_string())?;
-    let outcome: Value = serde_json::from_str(&outcome_text)
-        .map_err(|_| format!("the agent ended with {ended} and no readable result"))?;
+    let outcome: Value = fs::read_to_string(record.join(WHAT_CLAUDE_PRINTED_FILE))
+        .ok()
+        .and_then(|outcome_text| serde_json::from_str(&outcome_text).ok())
+        .ok_or_else(|| format!("{how_the_run_ended} and there is no readable result"))?;
     let report = outcome.get("result").and_then(Value::as_str).unwrap_or("");
     let failed = outcome
         .get("is_error")
@@ -329,10 +317,89 @@ fn report_after_the_agent_worked_on(
         || report.is_empty();
     if failed {
         return Err(format!(
-            "the agent ended with {ended} and reported an error: {report}"
+            "{how_the_run_ended} and it reported an error: {report}"
         ));
     }
     Ok(report.to_owned())
+}
+
+fn folder_of_an_agent_squire_launched(
+    runs_folder: &Path,
+    agent_id: &str,
+) -> Result<PathBuf, String> {
+    let is_shaped_like_an_id_squire_makes = !agent_id.is_empty()
+        && agent_id
+            .chars()
+            .all(|character| character.is_ascii_hexdigit() || character == '-');
+    let folder_of_the_agent = runs_folder.join(agent_id);
+    if !is_shaped_like_an_id_squire_makes
+        || !folder_of_the_agent.join(WHAT_WAS_ASKED_FILE).is_file()
+    {
+        return Err(format!("squire launched no agent with the id {agent_id}"));
+    }
+    Ok(folder_of_the_agent)
+}
+
+fn later_messages_sent_to(folder_of_the_agent: &Path) -> Result<usize, String> {
+    Ok(fs::read_dir(folder_of_the_agent)
+        .map_err(|error| {
+            format!(
+                "{} cannot be listed: {error}",
+                folder_of_the_agent.display()
+            )
+        })?
+        .filter_map(Result::ok)
+        .filter(|entry| {
+            entry
+                .file_name()
+                .to_string_lossy()
+                .starts_with(LATER_MESSAGE_FOLDER_PREFIX)
+        })
+        .count())
+}
+
+fn later_message_to<'asked>(
+    runs_folder: &Path,
+    agent_id: &str,
+    kind_asked_for: &Kind,
+    text: &'asked str,
+) -> Result<MessageToAnAgent<'asked>, String> {
+    let folder_of_the_agent = folder_of_an_agent_squire_launched(runs_folder, agent_id)?;
+    let no_such_agent = || format!("squire launched no agent with the id {agent_id}");
+    let first_asked: Value = fs::read_to_string(folder_of_the_agent.join(WHAT_WAS_ASKED_FILE))
+        .ok()
+        .and_then(|first_asked| serde_json::from_str(&first_asked).ok())
+        .ok_or_else(no_such_agent)?;
+    let kind_of_the_agent = first_asked
+        .pointer("/asked/subagent_type")
+        .and_then(Value::as_str)
+        .ok_or_else(no_such_agent)?;
+    if kind_of_the_agent != kind_asked_for.asked_for_as {
+        return Err(format!(
+            "the agent {agent_id} was launched with subagent_type {kind_of_the_agent}, not {}",
+            kind_asked_for.asked_for_as
+        ));
+    }
+    if !kind_asked_for.takes_more_messages {
+        return Err(format!(
+            "an agent launched with subagent_type {kind_of_the_agent} takes one message only, so launch a new one"
+        ));
+    }
+    let folder_the_agent_runs_in = first_asked
+        .get("launched_from")
+        .and_then(Value::as_str)
+        .map(PathBuf::from)
+        .ok_or_else(no_such_agent)?;
+    Ok(MessageToAnAgent {
+        which: Message::Later,
+        text,
+        agent_id: agent_id.to_owned(),
+        folder_of_its_record: folder_of_the_agent.join(format!(
+            "{LATER_MESSAGE_FOLDER_PREFIX}{}",
+            NUMBER_OF_THE_FIRST_LATER_MESSAGE + later_messages_sent_to(&folder_of_the_agent)?
+        )),
+        folder_the_agent_runs_in,
+    })
 }
 
 struct OneMessageAtATime {
@@ -347,7 +414,7 @@ impl OneMessageAtATime {
             .insert(agent_id.to_owned());
         if !is_free {
             return Err(format!(
-                "the agent {agent_id} is still working on an earlier message, so send this one after that call returns"
+                "the agent {agent_id} is still working on an earlier message, so send this one after its report is in"
             ));
         }
         Ok(Self {

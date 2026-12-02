@@ -1,5 +1,6 @@
 mod launched_agent;
 mod run_cost;
+mod session_hook;
 mod tool_hooks;
 mod tools_server;
 
@@ -8,6 +9,8 @@ use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
 
+use crate::launched_agent::report_once_an_agent_ended;
+use crate::session_hook::answer_to_a_tool_call_about_to_run;
 use crate::tools_server::serve_launch_agent;
 
 const RUNS_FOLDER_UNDER_HOME: &str = ".squire/runs";
@@ -34,6 +37,30 @@ enum Command {
         )]
         runs: Option<PathBuf>,
     },
+    #[command(
+        about = "wait until an agent that was launched without waiting ends, then print its report"
+    )]
+    Report {
+        #[arg(value_name = "AGENT_ID", help = "the id its launch returned")]
+        agent_id: String,
+        #[arg(
+            long,
+            value_name = "FOLDER",
+            help = "where the record of each launched agent is, ~/.squire/runs when left out"
+        )]
+        runs: Option<PathBuf>,
+    },
+    #[command(
+        about = "answer a session's PreToolUse hook: refuse a built-in launch of a kind squire launches, and a launch in plan mode of a kind that changes files"
+    )]
+    Hook {
+        #[arg(
+            long,
+            value_name = "TOOL_NAME",
+            help = "the name launch_agent has in the session, such as mcp__plugin_squire_squire__launch_agent"
+        )]
+        launch_agent_is: String,
+    },
 }
 
 fn main() -> ExitCode {
@@ -41,6 +68,18 @@ fn main() -> ExitCode {
         Command::Tools { runs } => runs_folder_or_default(runs).map(|runs_folder| {
             serve_launch_agent(&runs_folder);
         }),
+        Command::Report { agent_id, runs } => runs_folder_or_default(runs)
+            .and_then(|runs_folder| report_once_an_agent_ended(&runs_folder, &agent_id))
+            .map(|report| println!("{report}")),
+        Command::Hook { launch_agent_is } => serde_json::from_reader(std::io::stdin().lock())
+            .map_err(|error| format!("the hook's input cannot be read: {error}"))
+            .map(|tool_call| {
+                if let Some(refusal) =
+                    answer_to_a_tool_call_about_to_run(&tool_call, &launch_agent_is)
+                {
+                    println!("{refusal}");
+                }
+            }),
     };
     match outcome {
         Ok(()) => ExitCode::SUCCESS,
