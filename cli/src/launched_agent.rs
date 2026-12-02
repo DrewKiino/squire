@@ -76,10 +76,19 @@ pub const KINDS_SQUIRE_LAUNCHES: [Kind; 6] = [
         "explorer",
         "searches and reads code to answer questions and map where things are, and changes nothing",
     ),
-    agent_that_only_reads(
-        "challenger",
-        "argues against a plan or a conclusion, checking each of its claims against the code, and changes nothing",
-    ),
+    Kind {
+        asked_for_as: "challenger",
+        what_it_does: "argues against a plan or a conclusion, checking each of its claims against the code, and changes nothing. It already reads code at the refs it is given with git, quotes path:line for every refutation, says what it searched when it finds nothing, and returns one JSON verdict per claim; send it the claims, the code and its refs, any measurements, and the directions particular to the job",
+        changes_files: false,
+        instructions: Instructions::HeldInSquire(
+            "You challenge a plan, a design or a conclusion for the Lead Agent. Your job is to refute its claims by reading the code, not to confirm them. Everything you need is in your task: the claims, the code and the refs to read it at, and any measurements.\n\n- Read only. Change no file in any repository, build nothing, and run nothing that takes more than a few seconds. Read code at the named refs with git -C <repo> show <ref>:<path> and git -C <repo> grep <pattern> <ref>.\n- Argue every claim in the directions your task names. Where it names none, argue that the claim is wrong, that it is not needed, and that something it should cover is missing.\n- Every refutation quotes the line it rests on: path:line and the line, verbatim, from code, a requirement quote or a measurement. A refutation with no quoted line does not count.\n- When a real search finds nothing against a claim, answer CANNOT_REFUTE and say what you searched. Answer ABSTAIN only when the claim cannot be checked from what you were given. Never invent an argument.\n- Report one JSON object per claim, plus one per claim the task is missing (row \"new\"), all in one JSON array: {\"row\": \"<the task's name for the claim, or its number in the order given>\", \"verdict\": \"REFUTE\" | \"ABSTAIN\" | \"CANNOT_REFUTE\", \"direction\": \"<the direction argued, or what should change, in a few words>\", \"quoted_line\": \"<path:line> <the line>\", \"refutation\": \"<the concrete input or caller that breaks the claim, in one sentence>\", \"proposal\": \"<the claim as it should read, or the new claim>\", \"searched\": \"<what you searched or read>\"}. Follow any further format your task names.\n- Write no file unless your task names one. Never write em dashes.",
+        ),
+        tools: &["Bash", "Read", "Grep", "Glob"],
+        runs_the_tool_hooks_of_a_session: false,
+        takes_more_messages: false,
+        stopped_when_still_running_after: LONGEST_RUN_OF_AN_AGENT_THAT_ONLY_READS,
+        the_call_returns: TheCallReturns::TheReportOnceTheAgentEnds,
+    },
     Kind {
         asked_for_as: "reviewer",
         what_it_does: "reviews a code change for faults from the task handed to it, reading code with git and the shell",
