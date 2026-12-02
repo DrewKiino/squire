@@ -2,7 +2,7 @@ mod launched_agent;
 mod permission_mode_handover;
 mod run_cost;
 mod session_hook;
-mod tool_hooks;
+mod session_settings;
 mod tools_server;
 
 use std::path::PathBuf;

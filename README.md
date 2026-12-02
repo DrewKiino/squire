@@ -28,15 +28,25 @@ Every number comes from [reeve](https://github.com/DrewKiino/reeve), which read 
 
 ## Install
 
+You need:
+
+- [Claude Code](https://claude.com/claude-code)
+- [Rust](https://rustup.rs), which fetches the right version by itself
+- `git` and `make`, which a Mac has once you run `xcode-select --install`
+
+Then:
+
 ```
 git clone https://github.com/DrewKiino/squire
 cd squire
-make plugin
-claude plugin marketplace add "$PWD"
-claude plugin install squire@squire
+make install
 ```
 
-It needs Rust, which picks up the version in `rust-toolchain.toml` by itself. After a rebuild, run `claude plugin update squire@squire`.
+`make install` builds squire and adds it to Claude Code. If something is missing it says what, and how to get it. Start a new Claude Code session afterwards. To update, run `git pull` and `make install` again.
+
+Squire has to be built on your machine, so adding it straight from GitHub with `claude plugin marketplace add` won't work.
+
+Agents run on the model and effort your Claude Code settings choose.
 
 ## Use
 

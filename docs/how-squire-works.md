@@ -17,9 +17,11 @@ Six kinds, named by the job. Any other `subagent_type` is refused by name.
 
 Every agent:
 
-- starts with no settings and no MCP servers
-- runs on Opus 5.5 at high effort
+- starts with no MCP servers and none of the session's settings, except the model and effort they choose
+- runs on the model and effort your Claude Code settings choose: `model`, `effortLevel` and `modelSettings` from `~/.claude/settings.json`, then the folder's `.claude/settings.json` and `.claude/settings.local.json`, the narrower file winning
 - runs in the folder the session runs in
+
+A settings file that cannot be read as JSON refuses the launch.
 
 squire adds one instruction to the prompt an agent starts with: make every independent tool call in the same turn, all the searches together and then all the reads together.
 
@@ -28,7 +30,7 @@ An agent that only reads starts with no memory and is stopped if it is still run
 A `builder` or `spiker` differs in five ways:
 
 - It holds the memory index of the folder it runs in, which `claude` loads by itself.
-- It runs the `PreToolUse` and `PostToolUse` hooks of `~/.claude/settings.json` and of the folder's `.claude/settings.json` and `.claude/settings.local.json`. A settings file that cannot be read as JSON refuses the launch.
+- It runs the `PreToolUse` and `PostToolUse` hooks of `~/.claude/settings.json` and of the folder's `.claude/settings.json` and `.claude/settings.local.json`.
 - It is never stopped by squire.
 - Its launch returns as soon as it is at work, with the agent's id and the command that returns its report: `squire report AGENT_ID`. That command waits until the agent ends and prints the report, so a session runs it in the background and is told when the agent ends.
 - It can be sent more messages. A later call with the agent's id as `continue_agent`, the same `subagent_type` and a `prompt` sends the same agent that prompt, with everything it read and did still in view. One agent works on one message at a time: a second message sent before the first has ended is refused.
@@ -99,7 +101,7 @@ Each launch gets a folder under `~/.squire/runs`, or under `--runs`, named by th
 | `stderr.txt` | what `claude` wrote to standard error |
 | `no-mcp-servers.json` | the empty MCP configuration the agent started with |
 | `own-instructions.json` | the kind's instructions, for a kind not built into `claude` |
-| `tool-hooks.json` | the hooks a `builder` or `spiker` ran with |
+| `settings.json` | the model and effort the agent ran with, and the hooks a `builder` or `spiker` ran with |
 | `at-work.lock` | nothing; squire holds a lock on it while the agent works, which is what `squire report` waits on |
 
 Each later message to an agent leaves the same files in a folder of its own inside the agent's folder: `message-2`, `message-3` and so on.

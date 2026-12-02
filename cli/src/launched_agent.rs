@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use serde_json::{json, Value};
 
 use crate::run_cost::list_price_usd_of_a_finished_run;
-use crate::tool_hooks::tool_hooks_a_session_in_this_folder_runs;
+use crate::session_settings::settings_an_agent_in_this_folder_runs_with;
 
 pub struct Kind {
     pub asked_for_as: &'static str,
@@ -124,12 +124,10 @@ pub fn what_each_kind_does() -> String {
 pub const INPUT_THAT_NAMES_AN_EARLIER_AGENT: &str = "continue_agent";
 
 const HOW_EVERY_AGENT_WORKS: &str = "\n\nHow to work: make every independent tool call in the same turn. Send all the searches you can think of together, then all the reads together, never one call per turn.\n";
-const MODEL_EVERY_AGENT_RUNS_ON: &str = "claude-opus-5-5";
-const EFFORT_EVERY_AGENT_RUNS_AT: &str = "high";
 const NO_MCP_SERVERS: &str = "{\"mcpServers\":{}}";
 const NO_MCP_SERVERS_FILE: &str = "no-mcp-servers.json";
 const OWN_INSTRUCTIONS_FILE: &str = "own-instructions.json";
-const TOOL_HOOKS_FILE: &str = "tool-hooks.json";
+const SETTINGS_FILE: &str = "settings.json";
 const WHAT_WAS_ASKED_FILE: &str = "asked.json";
 const WHAT_CLAUDE_PRINTED_FILE: &str = "result.json";
 const FILE_LOCKED_WHILE_THE_AGENT_WORKS: &str = "at-work.lock";
@@ -265,20 +263,19 @@ pub fn agent_set_to_work(
         }
         Instructions::OfAPlainClaudeRun => {}
     }
-    if kind.runs_the_tool_hooks_of_a_session {
-        written(
-            TOOL_HOOKS_FILE,
-            &tool_hooks_a_session_in_this_folder_runs(&message.folder_the_agent_runs_in)?
-                .to_string(),
-        )?;
-        claude.arg("--settings").arg(record.join(TOOL_HOOKS_FILE));
-    }
+    written(
+        SETTINGS_FILE,
+        &settings_an_agent_in_this_folder_runs_with(
+            &message.folder_the_agent_runs_in,
+            kind.runs_the_tool_hooks_of_a_session,
+        )?
+        .to_string(),
+    )?;
+    claude.arg("--settings").arg(record.join(SETTINGS_FILE));
     if let Some(permission_mode_of_the_session) = permission_mode_of_the_session {
         claude.args(["--permission-mode", permission_mode_of_the_session]);
     }
     claude
-        .args(["--model", MODEL_EVERY_AGENT_RUNS_ON])
-        .args(["--effort", EFFORT_EVERY_AGENT_RUNS_AT])
         .args(["--setting-sources", "", "--strict-mcp-config"])
         .arg("--mcp-config")
         .arg(record.join(NO_MCP_SERVERS_FILE))
