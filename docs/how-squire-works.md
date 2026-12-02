@@ -73,7 +73,7 @@ claude plugin marketplace add /path/to/this/repo
 claude plugin install squire@squire
 ```
 
-`make plugin` builds squire and puts the program in `plugin/bin`. The install copies the `plugin` folder, program included, so after a rebuild run `claude plugin update squire@squire`. A session started after the install reaches the tool as `mcp__plugin_squire_squire__launch_agent`.
+`make plugin` builds squire and puts the program in `plugin/bin`. The install copies the `plugin` folder, program included, so after a rebuild run `claude plugin update squire@squire`. A session started after the install reaches the tool as `mcp__plugin_squire_agents__launch_agent`.
 
 The plugin adds the tool and the hook. A session with the built-in Agent tool reaches for that one first when asked for an agent; the hook refuses the call and names `launch_agent`, and the session then uses it. Disabling the plugin takes both away.
 

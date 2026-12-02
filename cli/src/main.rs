@@ -59,7 +59,7 @@ enum Command {
         #[arg(
             long,
             value_name = "TOOL_NAME",
-            help = "the name launch_agent has in the session, such as mcp__plugin_squire_squire__launch_agent"
+            help = "the name launch_agent has in the session, such as mcp__plugin_squire_agents__launch_agent"
         )]
         launch_agent_is: String,
         #[arg(

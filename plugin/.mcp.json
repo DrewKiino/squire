@@ -1,6 +1,6 @@
 {
   "mcpServers": {
-    "squire": {
+    "agents": {
       "command": "${CLAUDE_PLUGIN_ROOT}/bin/squire",
       "args": ["tools"]
     }

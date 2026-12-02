@@ -2,11 +2,11 @@
   "hooks": {
     "PreToolUse": [
       {
-        "matcher": "Agent|Task|mcp__plugin_squire_squire__launch_agent",
+        "matcher": "Agent|Task|mcp__plugin_squire_agents__launch_agent",
         "hooks": [
           {
             "type": "command",
-            "command": "${CLAUDE_PLUGIN_ROOT}/bin/squire hook --launch-agent-is mcp__plugin_squire_squire__launch_agent"
+            "command": "${CLAUDE_PLUGIN_ROOT}/bin/squire hook --launch-agent-is mcp__plugin_squire_agents__launch_agent"
           }
         ]
       }
