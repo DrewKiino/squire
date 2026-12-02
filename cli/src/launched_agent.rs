@@ -114,7 +114,11 @@ pub struct AgentAtWork {
     _locked_until_the_agent_ends: fs::File,
 }
 
-pub fn agent_set_to_work(runs_folder: &Path, arguments: &Value) -> Result<AgentAtWork, String> {
+pub fn agent_set_to_work(
+    runs_folder: &Path,
+    arguments: &Value,
+    permission_mode_of_the_session: Option<&str>,
+) -> Result<AgentAtWork, String> {
     let kinds_squire_launches = KINDS_SQUIRE_LAUNCHES
         .iter()
         .map(|kind| kind.asked_for_as)
@@ -167,7 +171,12 @@ pub fn agent_set_to_work(runs_folder: &Path, arguments: &Value) -> Result<AgentA
     };
     written(
         WHAT_WAS_ASKED_FILE,
-        &json!({"asked": arguments, "launched_from": message.folder_the_agent_runs_in}).to_string(),
+        &json!({
+            "asked": arguments,
+            "launched_from": message.folder_the_agent_runs_in,
+            "permission_mode_of_the_session": permission_mode_of_the_session,
+        })
+        .to_string(),
     )?;
     let locked_until_the_agent_ends =
         fs::File::create(record.join(FILE_LOCKED_WHILE_THE_AGENT_WORKS))
@@ -215,6 +224,9 @@ pub fn agent_set_to_work(runs_folder: &Path, arguments: &Value) -> Result<AgentA
                 .to_string(),
         )?;
         claude.arg("--settings").arg(record.join(TOOL_HOOKS_FILE));
+    }
+    if let Some(permission_mode_of_the_session) = permission_mode_of_the_session {
+        claude.args(["--permission-mode", permission_mode_of_the_session]);
     }
     claude
         .args(["--model", MODEL_EVERY_AGENT_RUNS_ON])

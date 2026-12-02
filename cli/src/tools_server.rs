@@ -8,6 +8,7 @@ use serde_json::{json, Value};
 use crate::launched_agent::{
     agent_set_to_work, INPUT_THAT_NAMES_AN_EARLIER_AGENT, KINDS_SQUIRE_LAUNCHES,
 };
+use crate::permission_mode_handover::permission_mode_handed_over_for_this_call;
 
 const SERVER_NAME: &str = "squire";
 const TOOL_NAME: &str = "launch_agent";
@@ -35,12 +36,19 @@ pub fn serve_launch_agent(runs_folder: &Path) {
             let standard_output = Arc::clone(&standard_output);
             launches_under_way.push(thread::spawn(move || {
                 let arguments = parameters.get("arguments").cloned().unwrap_or(Value::Null);
-                answer_a_launch(&runs_folder, &arguments, |result| {
-                    write_reply(
-                        &standard_output,
-                        &json!({"jsonrpc": JSON_RPC_VERSION, "id": request_id, "result": result}),
-                    );
-                });
+                let permission_mode_of_the_session =
+                    permission_mode_handed_over_for_this_call(&runs_folder, &parameters);
+                answer_a_launch(
+                    &runs_folder,
+                    &arguments,
+                    permission_mode_of_the_session.as_deref(),
+                    |result| {
+                        write_reply(
+                            &standard_output,
+                            &json!({"jsonrpc": JSON_RPC_VERSION, "id": request_id, "result": result}),
+                        );
+                    },
+                );
             }));
             continue;
         }
@@ -61,7 +69,12 @@ pub fn serve_launch_agent(runs_folder: &Path) {
     }
 }
 
-fn answer_a_launch(runs_folder: &Path, arguments: &Value, replied_with: impl FnOnce(Value)) {
+fn answer_a_launch(
+    runs_folder: &Path,
+    arguments: &Value,
+    permission_mode_of_the_session: Option<&str>,
+    replied_with: impl FnOnce(Value),
+) {
     let failed =
         |why_not: String| json!({"content": [{"type": "text", "text": why_not}], "isError": true});
     let said = |texts: [Option<String>; 2]| {
@@ -72,10 +85,11 @@ fn answer_a_launch(runs_folder: &Path, arguments: &Value, replied_with: impl FnO
             .collect::<Vec<_>>();
         json!({"content": content, "isError": false})
     };
-    let agent_at_work = match agent_set_to_work(runs_folder, arguments) {
-        Ok(agent_at_work) => agent_at_work,
-        Err(why_not) => return replied_with(failed(why_not)),
-    };
+    let agent_at_work =
+        match agent_set_to_work(runs_folder, arguments, permission_mode_of_the_session) {
+            Ok(agent_at_work) => agent_at_work,
+            Err(why_not) => return replied_with(failed(why_not)),
+        };
     let agent_id = agent_at_work.agent_id.clone();
     let how_to_send_it_another_message = agent_at_work.takes_more_messages().then(|| {
         format!("To send this agent another message once its report is in, call {TOOL_NAME} again with {INPUT_THAT_NAMES_AN_EARLIER_AGENT} set to {agent_id}.")
