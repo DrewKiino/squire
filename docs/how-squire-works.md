@@ -7,13 +7,13 @@ Six kinds, named by the job. Any other `subagent_type` is refused by name.
 | Kind | What it does | Tools | Instructions |
 |---|---|---|---|
 | `explorer` | searches and reads code to answer questions and map where things are | Bash, Read, Grep, Glob | the Explore agent built into `claude` |
-| `challenger` | argues against a plan or a conclusion, checking each of its claims against the code | Bash, Read, Grep, Glob | the Explore agent built into `claude` |
+| `challenger` | argues against a plan or a conclusion, checking each of its claims against the code | Bash, Read, Grep, Glob | its own, held in squire |
 | `reviewer` | reviews a code change for faults from the task handed to it | Bash, Read | its own, held in squire |
 | `simplifier` | reviews a change for code that could be simpler, reused, more efficient or at a better altitude | Bash, Read, Grep, Glob | the Explore agent built into `claude` |
 | `builder` | carries out a build step: writes code, runs builds and commits | Bash, Read, Edit, Write, Grep, Glob | those of a plain `claude` run |
 | `spiker` | builds something throwaway to answer one question, runs it and reports what it found | Bash, Read, Edit, Write, Grep, Glob | those of a plain `claude` run |
 
-`explorer`, `challenger` and `simplifier` are the same agent under three names; `builder` and `spiker` are the same agent under two. Instructions of their own for each are added only once measured against the agent they replace.
+`explorer` and `simplifier` are the same agent under two names, and so are `builder` and `spiker`. Instructions of their own for each are added only once measured against the agent they replace.
 
 Every agent:
 
@@ -37,7 +37,7 @@ A `builder` or `spiker` differs in five ways:
 
 A `builder` or `spiker` has no MCP tools, no skills, no web tools and no agents of its own. A job that needs one of those stays with the session.
 
-The measurements behind each kind are in [reeve's tests](https://github.com/DrewKiino/reeve/blob/master/docs/tests.md): the seventh to ninth tests for the Explore reader behind `explorer`, `challenger` and `simplifier`, the tenth for `reviewer`, the eleventh for the coder behind `builder` and `spiker`.
+The measurements behind each kind are in [reeve's tests](https://github.com/DrewKiino/reeve/blob/master/docs/tests.md): the seventh to ninth tests for the Explore reader behind `explorer` and `simplifier`, the tenth for `reviewer`, the eleventh for the coder behind `builder` and `spiker`, the twelfth for `challenger`.
 
 `launch_agent` is marked read-only for the session, because `claude` runs an MCP tool's calls at the same time only when the tool carries that mark. A `builder` or `spiker` changes files all the same, so the plugin's hook refuses to launch one while the session is in plan mode.
 
