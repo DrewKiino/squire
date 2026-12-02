@@ -1,4 +1,4 @@
-# squire
+![squire](assets/hero.jpg)
 
 squire gives a Claude Code session one tool, `launch_agent`, that starts each subagent with only what its job needs and records what each one cost.
 
