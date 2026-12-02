@@ -5,7 +5,9 @@ use std::thread;
 
 use serde_json::{json, Value};
 
-use crate::launched_agent::{report_of_a_launched_agent, KINDS_SQUIRE_LAUNCHES};
+use crate::launched_agent::{
+    report_of_a_launched_agent, INPUT_THAT_NAMES_AN_EARLIER_AGENT, KINDS_SQUIRE_LAUNCHES,
+};
 
 const SERVER_NAME: &str = "squire";
 const TOOL_NAME: &str = "launch_agent";
@@ -34,8 +36,17 @@ pub fn serve_launch_agent(runs_folder: &Path) {
             launches_under_way.push(thread::spawn(move || {
                 let arguments = parameters.get("arguments").cloned().unwrap_or(Value::Null);
                 let result = match report_of_a_launched_agent(&runs_folder, &arguments) {
-                    Ok(report) => {
-                        json!({"content": [{"type": "text", "text": report}], "isError": false})
+                    Ok(reported) => {
+                        let how_to_send_it_another_message = reported
+                            .id_that_sends_it_another_message
+                            .map(|agent_id| json!({
+                                "type": "text",
+                                "text": format!("This agent's id is {agent_id}. To send it another message, call {TOOL_NAME} again with {INPUT_THAT_NAMES_AN_EARLIER_AGENT} set to that id."),
+                            }));
+                        let content = std::iter::once(json!({"type": "text", "text": reported.report}))
+                            .chain(how_to_send_it_another_message)
+                            .collect::<Vec<_>>();
+                        json!({"content": content, "isError": false})
                     }
                     Err(why_not) => {
                         json!({"content": [{"type": "text", "text": why_not}], "isError": true})
@@ -108,7 +119,8 @@ fn answer_to(method: &str, parameters: &Value) -> Option<Value> {
                 "properties": {
                     "description": {"type": "string", "description": "A short (3-5 word) description of the task"},
                     "prompt": {"type": "string", "description": "The task for the agent to perform"},
-                    "subagent_type": {"type": "string", "enum": kinds, "description": "The kind of agent to launch"}
+                    "subagent_type": {"type": "string", "enum": kinds, "description": "The kind of agent to launch"},
+                    INPUT_THAT_NAMES_AN_EARLIER_AGENT: {"type": "string", "description": "The id an earlier launch returned. The prompt then goes to that agent as its next message and no new agent is launched"}
                 },
                 "required": ["description", "prompt", "subagent_type"]
             }

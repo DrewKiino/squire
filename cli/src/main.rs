@@ -1,5 +1,6 @@
 mod launched_agent;
 mod run_cost;
+mod tool_hooks;
 mod tools_server;
 
 use std::path::PathBuf;
