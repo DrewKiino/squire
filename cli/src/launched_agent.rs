@@ -24,7 +24,7 @@ pub struct Kind {
 }
 
 enum Instructions {
-    OfTheAgentBuiltIntoClaudeUnderTheKindsName,
+    OfTheAgentBuiltIntoClaude(&'static str),
     HeldInSquire(&'static str),
     OfAPlainClaudeRun,
 }
@@ -35,34 +35,32 @@ enum TheCallReturns {
     AsSoonAsTheAgentIsAtWork,
 }
 
-pub const KINDS_SQUIRE_LAUNCHES: [Kind; 3] = [
+macro_rules! how_an_agent_that_changes_files_is_run {
+    () => {
+        ", with Bash, Read, Edit, Write, Grep and Glob and nothing else: no MCP tools, no skills, no web and no agents of its own. The call returns as soon as the agent is at work, with its id and the command that returns its report when it ends. A later call that passes that id as continue_agent sends the same agent another message with everything it read and did still in view"
+    };
+}
+
+const LONGEST_RUN_OF_AN_AGENT_THAT_ONLY_READS: Option<Duration> = Some(Duration::from_secs(3600));
+
+const fn agent_that_only_reads(asked_for_as: &'static str, what_it_does: &'static str) -> Kind {
     Kind {
-        asked_for_as: "Explore",
-        what_it_does: "searches and reads code",
+        asked_for_as,
+        what_it_does,
         changes_files: false,
-        instructions: Instructions::OfTheAgentBuiltIntoClaudeUnderTheKindsName,
+        instructions: Instructions::OfTheAgentBuiltIntoClaude("Explore"),
         tools: &["Bash", "Read", "Grep", "Glob"],
         runs_the_tool_hooks_of_a_session: false,
         takes_more_messages: false,
-        stopped_when_still_running_after: Some(Duration::from_secs(3600)),
+        stopped_when_still_running_after: LONGEST_RUN_OF_AN_AGENT_THAT_ONLY_READS,
         the_call_returns: TheCallReturns::TheReportOnceTheAgentEnds,
-    },
+    }
+}
+
+const fn agent_that_changes_files(asked_for_as: &'static str, what_it_does: &'static str) -> Kind {
     Kind {
-        asked_for_as: "reviewer",
-        what_it_does: "reviews or challenges a code change from the task handed to it, reading code with git and the shell",
-        changes_files: false,
-        instructions: Instructions::HeldInSquire(
-            "You review a code change for the Lead Agent. Everything you need is in your task: the commits, the clone, the items and the bar. Read code with git show at the named commits. Write only the result file your task names. Never write code comments or em dashes.",
-        ),
-        tools: &["Bash", "Read"],
-        runs_the_tool_hooks_of_a_session: false,
-        takes_more_messages: false,
-        stopped_when_still_running_after: Some(Duration::from_secs(3600)),
-        the_call_returns: TheCallReturns::TheReportOnceTheAgentEnds,
-    },
-    Kind {
-        asked_for_as: "general-purpose",
-        what_it_does: "does a job that changes files, such as writing code and running builds, with Bash, Read, Edit, Write, Grep and Glob and nothing else: no MCP tools, no skills, no web and no agents of its own. The call returns as soon as the agent is at work, with its id and the command that returns its report when it ends. A later call that passes that id as continue_agent sends the same agent another message with everything it read and did still in view",
+        asked_for_as,
+        what_it_does,
         changes_files: true,
         instructions: Instructions::OfAPlainClaudeRun,
         tools: &["Bash", "Read", "Edit", "Write", "Grep", "Glob"],
@@ -70,8 +68,58 @@ pub const KINDS_SQUIRE_LAUNCHES: [Kind; 3] = [
         takes_more_messages: true,
         stopped_when_still_running_after: None,
         the_call_returns: TheCallReturns::AsSoonAsTheAgentIsAtWork,
+    }
+}
+
+pub const KINDS_SQUIRE_LAUNCHES: [Kind; 6] = [
+    agent_that_only_reads(
+        "explorer",
+        "searches and reads code to answer questions and map where things are, and changes nothing",
+    ),
+    agent_that_only_reads(
+        "challenger",
+        "argues against a plan or a conclusion, checking each of its claims against the code, and changes nothing",
+    ),
+    Kind {
+        asked_for_as: "reviewer",
+        what_it_does: "reviews a code change for faults from the task handed to it, reading code with git and the shell",
+        changes_files: false,
+        instructions: Instructions::HeldInSquire(
+            "You review a code change for the Lead Agent. Everything you need is in your task: the commits, the clone, the items and the bar. Read code with git show at the named commits. Write only the result file your task names. Never write code comments or em dashes.",
+        ),
+        tools: &["Bash", "Read"],
+        runs_the_tool_hooks_of_a_session: false,
+        takes_more_messages: false,
+        stopped_when_still_running_after: LONGEST_RUN_OF_AN_AGENT_THAT_ONLY_READS,
+        the_call_returns: TheCallReturns::TheReportOnceTheAgentEnds,
     },
+    agent_that_only_reads(
+        "simplifier",
+        "reviews a change for code that could be simpler, reused, more efficient or at a better altitude, and changes nothing",
+    ),
+    agent_that_changes_files(
+        "builder",
+        concat!(
+            "carries out a build step: writes code, runs builds and commits",
+            how_an_agent_that_changes_files_is_run!()
+        ),
+    ),
+    agent_that_changes_files(
+        "spiker",
+        concat!(
+            "builds something throwaway to answer one question, runs it and reports what it found",
+            how_an_agent_that_changes_files_is_run!()
+        ),
+    ),
 ];
+
+pub fn what_each_kind_does() -> String {
+    KINDS_SQUIRE_LAUNCHES
+        .iter()
+        .map(|kind| format!("{} {}.", kind.asked_for_as, kind.what_it_does))
+        .collect::<Vec<_>>()
+        .join(" ")
+}
 
 pub const INPUT_THAT_NAMES_AN_EARLIER_AGENT: &str = "continue_agent";
 
@@ -200,8 +248,8 @@ pub fn agent_set_to_work(
             .args(["--resume", &message.agent_id]),
     };
     match kind.instructions {
-        Instructions::OfTheAgentBuiltIntoClaudeUnderTheKindsName => {
-            claude.args(["--agent", kind.asked_for_as]);
+        Instructions::OfTheAgentBuiltIntoClaude(name) => {
+            claude.args(["--agent", name]);
         }
         Instructions::HeldInSquire(instructions) => {
             let name = kind.asked_for_as;

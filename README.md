@@ -6,13 +6,18 @@ A session calls `launch_agent` with a `description`, a `prompt` and a `subagent_
 
 ## What it launches
 
-Three kinds so far. Any other `subagent_type` is refused by name. A kind is added once it has been measured against the agent it replaces.
+Six kinds, named by the job. Any other `subagent_type` is refused by name.
 
 | Kind | What it does | Tools | Instructions |
 |---|---|---|---|
-| `Explore` | searches and reads code | Bash, Read, Grep, Glob | the Explore agent built into `claude` |
-| `reviewer` | reviews or challenges a code change from the task handed to it | Bash, Read | its own, held in squire |
-| `general-purpose` | does a job that changes files, such as writing code and running builds | Bash, Read, Edit, Write, Grep, Glob | those of a plain `claude` run |
+| `explorer` | searches and reads code to answer questions and map where things are | Bash, Read, Grep, Glob | the Explore agent built into `claude` |
+| `challenger` | argues against a plan or a conclusion, checking each of its claims against the code | Bash, Read, Grep, Glob | the Explore agent built into `claude` |
+| `reviewer` | reviews a code change for faults from the task handed to it | Bash, Read | its own, held in squire |
+| `simplifier` | reviews a change for code that could be simpler, reused, more efficient or at a better altitude | Bash, Read, Grep, Glob | the Explore agent built into `claude` |
+| `builder` | carries out a build step: writes code, runs builds and commits | Bash, Read, Edit, Write, Grep, Glob | those of a plain `claude` run |
+| `spiker` | builds something throwaway to answer one question, runs it and reports what it found | Bash, Read, Edit, Write, Grep, Glob | those of a plain `claude` run |
+
+`explorer`, `challenger` and `simplifier` are the same agent under three names; `builder` and `spiker` are the same agent under two. Instructions of their own for each are added only once measured against the agent they replace.
 
 Every agent:
 
@@ -22,9 +27,9 @@ Every agent:
 
 squire adds one instruction to the prompt an agent starts with: make every independent tool call in the same turn, all the searches together and then all the reads together.
 
-An `Explore` or `reviewer` agent starts with no memory and is stopped if it is still running after an hour. Its launch returns its report.
+An agent that only reads starts with no memory and is stopped if it is still running after an hour. Its launch returns its report.
 
-A `general-purpose` agent differs in five ways:
+A `builder` or `spiker` differs in five ways:
 
 - It holds the memory index of the folder it runs in, which `claude` loads by itself.
 - It runs the `PreToolUse` and `PostToolUse` hooks of `~/.claude/settings.json` and of the folder's `.claude/settings.json` and `.claude/settings.local.json`. A settings file that cannot be read as JSON refuses the launch.
@@ -32,11 +37,11 @@ A `general-purpose` agent differs in five ways:
 - Its launch returns as soon as it is at work, with the agent's id and the command that returns its report: `squire report AGENT_ID`. That command waits until the agent ends and prints the report, so a session runs it in the background and is told when the agent ends.
 - It can be sent more messages. A later call with the agent's id as `continue_agent`, the same `subagent_type` and a `prompt` sends the same agent that prompt, with everything it read and did still in view. One agent works on one message at a time: a second message sent before the first has ended is refused.
 
-A `general-purpose` agent has no MCP tools, no skills, no web tools and no agents of its own. A job that needs one of those stays with the session.
+A `builder` or `spiker` has no MCP tools, no skills, no web tools and no agents of its own. A job that needs one of those stays with the session.
 
-The measurements behind each kind are in reeve's README: the seventh to ninth tests for `Explore`, the tenth for `reviewer`, the eleventh for `general-purpose` given one brief.
+The measurements behind each kind are in reeve's README: the seventh to ninth tests for the Explore reader behind `explorer`, `challenger` and `simplifier`, the tenth for `reviewer`, the eleventh for the coder behind `builder` and `spiker`.
 
-`launch_agent` is marked read-only for the session, because `claude` runs an MCP tool's calls at the same time only when the tool carries that mark. A `general-purpose` agent changes files all the same, so the plugin's hook refuses to launch one while the session is in plan mode.
+`launch_agent` is marked read-only for the session, because `claude` runs an MCP tool's calls at the same time only when the tool carries that mark. A `builder` or `spiker` changes files all the same, so the plugin's hook refuses to launch one while the session is in plan mode.
 
 ## Build
 
@@ -61,8 +66,8 @@ squire hook --launch-agent-is TOOL_NAME
 
 `squire hook` answers a session's `PreToolUse` hook, reading the tool call on standard input. It refuses two calls and says why:
 
-- a call of the built-in Agent tool for a kind squire launches, unless the call asks for a worktree of its own, which squire does not make
-- a `launch_agent` call for a `general-purpose` agent while the session is in plan mode
+- a call of the built-in Agent tool for an `Explore` or `general-purpose` agent, or one with no kind named, or one naming a kind of squire's, unless the call asks for a worktree of its own, which squire does not make
+- a `launch_agent` call for a `builder` or `spiker` while the session is in plan mode
 
 ### As a plugin
 
@@ -98,7 +103,7 @@ Each launch gets a folder under `~/.squire/runs`, or under `--runs`, named by th
 | `stderr.txt` | what `claude` wrote to standard error |
 | `no-mcp-servers.json` | the empty MCP configuration the agent started with |
 | `own-instructions.json` | the kind's instructions, for a kind not built into `claude` |
-| `tool-hooks.json` | the hooks a `general-purpose` agent ran with |
+| `tool-hooks.json` | the hooks a `builder` or `spiker` ran with |
 | `at-work.lock` | nothing; squire holds a lock on it while the agent works, which is what `squire report` waits on |
 
 Each later message to an agent leaves the same files in a folder of its own inside the agent's folder: `message-2`, `message-3` and so on.
