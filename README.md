@@ -1,4 +1,4 @@
-![squire](assets/hero.jpg)
+![squire](assets/squire-hero.jpg)
 
 Squire is how Claude Code launches its agents when you want them lean. Each agent starts with only what its job needs, instead of a copy of everything your session carries, and spends far fewer tokens doing the same work.
 
