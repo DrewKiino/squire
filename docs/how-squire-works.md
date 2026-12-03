@@ -17,8 +17,8 @@ Two tools, six kinds named by the job. `launch_reader` launches the four kinds t
 
 Every agent:
 
-- starts with no MCP servers and none of the session's settings, except the model and effort they choose and the permission rules that take away
-- runs on the model and effort your Claude Code settings choose: `model`, `effortLevel` and `modelSettings` from `~/.claude/settings.json`, then the folder's `.claude/settings.json` and `.claude/settings.local.json`, the narrower file winning
+- starts with no MCP servers, unless a named skill launches agents (below), and none of the session's settings, except the model and effort they choose and the permission rules that take away
+- runs on `model` and `effort` when the call sets them, and otherwise on the model and effort your Claude Code settings choose: `model`, `effortLevel` and `modelSettings` from `~/.claude/settings.json`, then the folder's `.claude/settings.json` and `.claude/settings.local.json`, the narrower file winning
 - keeps every `permissions.deny` and `permissions.ask` rule of those three files. With nobody to ask, an `ask` rule refuses the call. `permissions.allow` rules are not carried over
 - runs in the folder the session runs in
 - is stopped after `time_limit_minutes`, 60 for `launch_reader` and 240 for `launch_writer` when the call leaves it out, and when the session that launched it ends. Stopping it stops every process it started
@@ -38,11 +38,31 @@ A `builder` or `spiker` differs in four ways:
 - It runs in the session's permission mode, and every tool it has runs without asking.
 - It can be sent more messages. A later call with the agent's id as `continue_agent`, the same `subagent_type` and a `prompt` sends the same agent that prompt, with everything it read and did still in view. One agent works on one message at a time: a second message sent before the first has ended is refused.
 
-A `builder` or `spiker` has no MCP tools, no skills, no web tools and no agents of its own. A job that needs one of those stays with the session.
+A `builder` or `spiker` has no MCP tools and no web tools, and skills and agents of its own only when the call names skills that need them.
 
 The measurements behind each kind are in [reeve's tests](https://github.com/DrewKiino/reeve/blob/master/docs/tests.md): the seventh to ninth tests for the Explore reader behind `explorer` and `simplifier`, the tenth for `reviewer`, the eleventh for the coder behind `builder` and `spiker`, the twelfth for `challenger`.
 
 `launch_reader` is marked read-only for the session and `launch_writer` is not. `claude` runs a tool's calls at the same time only when it carries that mark, so readers asked for in one turn start together and writers start one after another; either way the agents then work at the same time. The plugin's hook also refuses `launch_writer` while the session is in plan mode.
+
+## Skills
+
+An agent runs no skill unless the call names it in `skills`, a list of `{name, tools}`. The call names every skill a named skill uses in turn, each exactly.
+
+squire looks for a skill's `SKILL.md` in the launch folder's `.claude/skills/<name>`, then `~/.claude/skills/<name>`, then among the skills of enabled plugins, named `plugin:skill`. A name found in two places is refused. A name found in none runs as a skill built into Claude Code, such as `code-review` or `simplify`, and a name that is neither ends the agent with `MISSING: <name>`.
+
+A skill whose `SKILL.md` has an `allowed-tools` line takes its tools from that line, and a call that lists tools for it is refused. For every other skill, a built-in one included, the call lists in `tools` every tool the skill uses.
+
+- An agent launched with `launch_reader` may be given Bash, Read, Grep, Glob, Agent and Skill. A skill that needs Edit, Write or a shell command written as `Bash(<command>)` is refused, and the refusal says to launch it with `launch_writer`.
+- An agent launched with `launch_writer` may be given those and Edit and Write.
+- A skill that needs an MCP tool, AskUserQuestion, the web or any other tool is refused.
+
+A skill on disk reaches the agent as its text, in `skills.md`, which squire adds to the agent's prompt with every message. squire drops the frontmatter, adds the line `Base directory for this skill: <folder>`, and turns each `` !`command` `` into an instruction to run that command first and use its output. It ends the text with one rule: when a skill needs a tool, a skill or anything else the agent was not given, the agent stops and replies `MISSING: <what>`.
+
+A skill built into Claude Code runs through the agent's Skill tool. squire's hook allows the Skill tool only for the skills the call named, and tells a Skill call for a skill given as text to follow that text.
+
+A skill that needs Agent or Task launches squire agents. Its agent gets squire's own MCP server, named `agents`, with `launch_reader` alone for a reader, and squire's hook, which refuses every call of the built-in Agent or Task tool inside it. An `explorer` or `simplifier` that launches agents runs as a plain `claude` run, with the kind's instructions at the top of `skills.md`. The agents it launches run no skills and launch no agents of their own.
+
+A later message to an agent keeps the skills, model and effort of its first launch. A call that names different ones is refused.
 
 ## Build
 
@@ -56,19 +76,21 @@ squire uses reeve as a library, taken from reeve's repository at the commit `cli
 ## Use
 
 ```
-squire tools [--runs FOLDER]
+squire tools [--runs FOLDER] [--inside-an-agent-squire-launched] [--reads-only]
 squire report AGENT_ID [--runs FOLDER]
-squire hook --tools-start-with PREFIX
+squire hook --tools-start-with PREFIX [--inside-an-agent-squire-launched] [--built-in-skills SKILLS] [--skills-given-as-text SKILLS]
 ```
 
-`squire tools` serves `launch_reader` and `launch_writer` over MCP on standard input and output. Each launch starts a `squire watch` process that stays with its agent: it applies the time limit, stops the agent when the server that launched it is gone, and records the result and the cost. It never needs the server again.
+`squire tools` serves `launch_reader` and `launch_writer` over MCP on standard input and output. squire passes `--inside-an-agent-squire-launched` to the server it gives an agent whose skills launch agents, and `--reads-only` as well for a reader, which then serves `launch_reader` alone. Each launch starts a `squire watch` process that stays with its agent: it applies the time limit, stops the agent when the server that launched it is gone, and records the result and the cost. It never needs the server again.
 
 `squire report` waits until the agent with that id ends, then prints its report. It fails when the agent reported an error or squire stopped waiting on it.
 
-`squire hook` answers a session's `PreToolUse` hook, reading the tool call on standard input. It refuses two calls and says why:
+`squire hook` answers a session's `PreToolUse` hook, reading the tool call on standard input. In a session it refuses two calls and says why:
 
 - a call of the built-in Agent tool for an `Explore` or `general-purpose` agent, or one with no kind named, or one naming a kind of squire's, unless the call asks for a worktree of its own, which squire does not make
 - a `launch_writer` call while the session is in plan mode
+
+Inside an agent squire launched, it refuses every call of the built-in Agent or Task tool, and every Skill call for a skill the launch did not name, which ends the agent with `MISSING`.
 
 ### As a plugin
 
@@ -98,13 +120,15 @@ Each launch gets a folder under `~/.squire/runs`, or under `--runs`, named by th
 
 | File | Holds |
 |---|---|
-| `asked.json` | the call's inputs, the folder it was launched from and its time limit |
+| `asked.json` | the call's inputs, the folder it was launched from and its time limit, and what squire chose for it: tools, skills, model and effort |
 | `result.json` | what `claude` printed: the report and the harness's own figures, or why squire stopped the agent |
 | `cost.json` | the seconds the run took, why squire stopped it if it did, and the agent's cost so far at list prices |
 | `stderr.txt` | what `claude` wrote to standard error |
 | `no-mcp-servers.json` | the empty MCP configuration the agent started with |
+| `agents-mcp-server.json` | squire's own server, in place of `no-mcp-servers.json`, for an agent whose skills launch agents |
+| `skills.md` | the named skills' text and the rule that stops the agent, only when the call names skills |
 | `own-instructions.json` | the kind's instructions, for a kind not built into `claude` |
-| `settings.json` | the model, effort and permission rules the agent ran with, and the hooks a `builder` or `spiker` ran with |
+| `settings.json` | the model, effort and permission rules the agent ran with, the hooks a `builder` or `spiker` ran with, and squire's own hook when the agent runs built-in skills or launches agents |
 | `at-work.lock` | nothing; squire holds a lock on it while the agent works, which is what `squire report` waits on |
 | `taking-a-message.lock` | nothing, and only in the agent's own folder; squire holds a lock on it while the agent works on a message, so a second message is refused, from any session |
 
