@@ -2,17 +2,25 @@ use serde_json::{json, Value};
 
 use crate::launched_agent::{LAUNCH_READER, LAUNCH_WRITER};
 
-const TOOLS_OF_CLAUDE_THAT_LAUNCH_AN_AGENT: [&str; 2] = ["Agent", "Task"];
+pub const TOOLS_OF_CLAUDE_THAT_LAUNCH_AN_AGENT: [&str; 2] = ["Agent", "Task"];
+pub const TOOL_OF_CLAUDE_THAT_RUNS_A_SKILL: &str = "Skill";
 const KIND_CLAUDE_LAUNCHES_WHEN_NONE_IS_NAMED: &str = "general-purpose";
 const AGENTS_BUILT_INTO_CLAUDE_THAT_SQUIRE_LAUNCHES_IN_THEIR_PLACE: [&str; 2] =
     ["Explore", KIND_CLAUDE_LAUNCHES_WHEN_NONE_IS_NAMED];
 const MODE_IN_WHICH_A_SESSION_CHANGES_NO_FILES: &str = "plan";
 
+pub struct WhereTheHookRuns<'a> {
+    pub names_of_squires_tools_start_with: &'a str,
+    pub inside_an_agent_squire_launched: bool,
+    pub built_in_skills_the_launch_named: &'a [String],
+    pub skills_given_as_text: &'a [String],
+}
+
 pub fn answer_to_a_tool_call_about_to_run(
     tool_call: &Value,
-    names_of_squires_tools_start_with: &str,
+    where_it_runs: &WhereTheHookRuns,
 ) -> Option<Value> {
-    why_the_tool_call_is_refused(tool_call, names_of_squires_tools_start_with).map(|why| {
+    why_the_tool_call_is_refused(tool_call, where_it_runs).map(|why| {
         json!({"hookSpecificOutput": {
             "hookEventName": "PreToolUse",
             "permissionDecision": "deny",
@@ -27,13 +35,42 @@ pub fn name_in_the_session(names_of_squires_tools_start_with: &str, tool_name: &
 
 fn why_the_tool_call_is_refused(
     tool_call: &Value,
-    names_of_squires_tools_start_with: &str,
+    where_it_runs: &WhereTheHookRuns,
 ) -> Option<String> {
+    let names_of_squires_tools_start_with = where_it_runs.names_of_squires_tools_start_with;
     let tool = tool_call.get("tool_name").and_then(Value::as_str)?;
     let inputs = tool_call.get("tool_input");
     let input = |name: &str| inputs.and_then(|inputs| inputs.get(name));
     let reader = name_in_the_session(names_of_squires_tools_start_with, LAUNCH_READER.name);
     let writer = name_in_the_session(names_of_squires_tools_start_with, LAUNCH_WRITER.name);
+    if where_it_runs.inside_an_agent_squire_launched {
+        if TOOLS_OF_CLAUDE_THAT_LAUNCH_AN_AGENT.contains(&tool) {
+            return Some(format!(
+                "Inside an agent squire launched, every agent is a squire agent. Call {reader} for an agent that only reads ({}), or {writer}, if you have it, for one that changes files ({}), with the same description and prompt and the subagent_type that fits the job. If neither fits, stop and reply with one line: MISSING: an agent of that kind.",
+                LAUNCH_READER.kind_names().join(", "),
+                LAUNCH_WRITER.kind_names().join(", "),
+            ));
+        }
+        if tool == TOOL_OF_CLAUDE_THAT_RUNS_A_SKILL {
+            let skill = input("skill").and_then(Value::as_str).unwrap_or("");
+            if where_it_runs
+                .skills_given_as_text
+                .iter()
+                .any(|given| given == skill)
+            {
+                return Some(format!(
+                    "The text of {skill} is already in your instructions, under '# Skill: {skill}'. Follow it there instead of invoking it."
+                ));
+            }
+            let named = where_it_runs.built_in_skills_the_launch_named;
+            if !named.iter().any(|named_skill| named_skill == skill) {
+                return Some(format!(
+                    "{skill} is not a skill your launch named ({}). Stop and reply with one line: MISSING: {skill}",
+                    named.join(", ")
+                ));
+            }
+        }
+    }
     if TOOLS_OF_CLAUDE_THAT_LAUNCH_AN_AGENT.contains(&tool) {
         let asked_for = input("subagent_type")
             .and_then(Value::as_str)

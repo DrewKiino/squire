@@ -14,7 +14,7 @@ use clap::{Parser, Subcommand};
 
 use crate::launched_agent::{report_once_an_agent_ended, watch_an_agent, LAUNCH_WRITER};
 use crate::permission_mode_handover::hand_over_the_permission_mode_of_the_session;
-use crate::session_hook::{answer_to_a_tool_call_about_to_run, name_in_the_session};
+use crate::session_hook::{answer_to_a_tool_call_about_to_run, name_in_the_session, WhereTheHookRuns};
 use crate::tools_server::serve_the_launch_tools;
 
 const RUNS_FOLDER_UNDER_HOME: &str = ".squire/runs";
@@ -57,7 +57,7 @@ enum Command {
         runs: Option<PathBuf>,
     },
     #[command(
-        about = "answer a session's PreToolUse hook: refuse a built-in launch of a kind squire launches, and a launch_writer call in plan mode; hand every other launch_writer call the session's permission mode"
+        about = "answer a PreToolUse hook: in a session, refuse a built-in launch of a kind squire launches and a launch_writer call in plan mode, and hand every other launch_writer call the session's permission mode; inside an agent squire launched, refuse every built-in Agent and Task call and every Skill call for a skill the launch did not name"
     )]
     Hook {
         #[arg(
@@ -72,6 +72,25 @@ enum Command {
             help = "the runs folder of the squire serving the session's tools, ~/.squire/runs when left out"
         )]
         runs: Option<PathBuf>,
+        #[arg(
+            long,
+            help = "the hook runs inside an agent squire launched: refuse every Agent and Task call, and every Skill call that names a skill the launch did not name"
+        )]
+        inside_an_agent_squire_launched: bool,
+        #[arg(
+            long,
+            value_delimiter = ',',
+            value_name = "SKILLS",
+            help = "the built-in skills the launch named, the only ones a Skill call may run inside the agent"
+        )]
+        built_in_skills: Vec<String>,
+        #[arg(
+            long,
+            value_delimiter = ',',
+            value_name = "SKILLS",
+            help = "the skills the launch gave as text, which a Skill call is told to follow where they are written"
+        )]
+        skills_given_as_text: Vec<String>,
     },
     #[command(
         hide = true,
@@ -97,12 +116,21 @@ fn main() -> ExitCode {
         Command::Hook {
             tools_start_with,
             runs,
+            inside_an_agent_squire_launched,
+            built_in_skills,
+            skills_given_as_text,
         } => serde_json::from_reader::<_, serde_json::Value>(std::io::stdin().lock())
             .map_err(|error| format!("the hook's input cannot be read: {error}"))
             .and_then(|tool_call| {
-                if let Some(refusal) =
-                    answer_to_a_tool_call_about_to_run(&tool_call, &tools_start_with)
-                {
+                if let Some(refusal) = answer_to_a_tool_call_about_to_run(
+                    &tool_call,
+                    &WhereTheHookRuns {
+                        names_of_squires_tools_start_with: &tools_start_with,
+                        inside_an_agent_squire_launched,
+                        built_in_skills_the_launch_named: &built_in_skills,
+                        skills_given_as_text: &skills_given_as_text,
+                    },
+                ) {
                     println!("{refusal}");
                     return Ok(());
                 }
