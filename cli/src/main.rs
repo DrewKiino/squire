@@ -1,4 +1,5 @@
 mod launched_agent;
+mod named_skills;
 mod permission_mode_handover;
 mod process_tree;
 mod run_cost;

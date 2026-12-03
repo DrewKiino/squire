@@ -461,6 +461,7 @@ fn agent_set_to_work(runs_folder: &Path, plan: &Value) -> Result<WatchedAgent, S
         &settings_an_agent_in_this_folder_runs_with(
             &folder_the_agent_runs_in,
             kind.runs_the_tool_hooks_of_a_session,
+            None,
         )?
         .to_string(),
     )?;
