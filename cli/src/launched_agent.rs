@@ -9,8 +9,14 @@ use std::time::{Duration, Instant};
 use serde_json::{json, Value};
 use uuid::Uuid;
 
+use crate::named_skills::{
+    instructions_for_the_agent, names_of, skills_the_caller_named, INPUT_THAT_NAMES_THE_SKILLS,
+};
 use crate::process_tree::stop_with_every_process_it_started;
 use crate::run_cost::list_price_usd_of_a_finished_run;
+use crate::session_hook::{
+    name_in_the_session, TOOLS_OF_CLAUDE_THAT_LAUNCH_AN_AGENT, TOOL_OF_CLAUDE_THAT_RUNS_A_SKILL,
+};
 use crate::session_settings::settings_an_agent_in_this_folder_runs_with;
 
 pub struct Kind {
@@ -30,7 +36,7 @@ enum Instructions {
 
 macro_rules! how_an_agent_that_changes_files_is_run {
     () => {
-        ", with Bash, Read, Edit, Write, Grep and Glob and nothing else: no MCP tools, no skills, no web and no agents of its own"
+        ", with Bash, Read, Edit, Write, Grep and Glob, no MCP tools and no web, and skills and agents of its own only when the call names skills that need them"
     };
 }
 
@@ -40,7 +46,7 @@ const fn agent_that_only_reads(asked_for_as: &'static str, what_it_does: &'stati
         what_it_does,
         changes_files: false,
         instructions: Instructions::OfTheAgentBuiltIntoClaude("Explore"),
-        tools: &["Bash", "Read", "Grep", "Glob"],
+        tools: &TOOLS_AN_AGENT_THAT_ONLY_READS_MAY_HAVE,
         runs_the_tool_hooks_of_a_session: false,
     }
 }
@@ -51,7 +57,7 @@ const fn agent_that_changes_files(asked_for_as: &'static str, what_it_does: &'st
         what_it_does,
         changes_files: true,
         instructions: Instructions::OfAPlainClaudeRun,
-        tools: &["Bash", "Read", "Edit", "Write", "Grep", "Glob"],
+        tools: &TOOLS_AN_AGENT_THAT_CHANGES_FILES_HAS,
         runs_the_tool_hooks_of_a_session: true,
     }
 }
@@ -68,7 +74,7 @@ pub static KINDS_SQUIRE_LAUNCHES: [Kind; 6] = [
         instructions: Instructions::HeldInSquire(
             CHALLENGER,
         ),
-        tools: &["Bash", "Read", "Grep", "Glob"],
+        tools: &TOOLS_AN_AGENT_THAT_ONLY_READS_MAY_HAVE,
         runs_the_tool_hooks_of_a_session: false,
     },
     Kind {
@@ -100,16 +106,6 @@ pub static KINDS_SQUIRE_LAUNCHES: [Kind; 6] = [
         ),
     ),
 ];
-
-impl Kind {
-    fn tools_that_run_without_asking(&self) -> Vec<&'static str> {
-        self.tools
-            .iter()
-            .copied()
-            .filter(|tool| self.changes_files || *tool != "Bash")
-            .collect()
-    }
-}
 
 pub struct LaunchTool {
     pub name: &'static str,
@@ -159,7 +155,7 @@ impl LaunchTool {
         self.default_time_limit_minutes
     }
 
-    pub fn what_it_is_for(&self) -> String {
+    pub fn what_it_is_for(&self, takes_skills: bool) -> String {
         let what_each_kind_does = self
             .kinds()
             .map(|kind| format!("{} {}.", kind.asked_for_as, kind.what_it_does))
@@ -169,16 +165,53 @@ impl LaunchTool {
         let returns_at_once = "Every call returns as soon as the agent is at work, with its id and the command that returns its report when it ends.";
         let stopped = format!("The agent is stopped after {INPUT_THAT_SETS_THE_TIME_LIMIT}, {default_minutes} when left out, and when this session ends.");
         let together = "Agents that do not depend on each other can be launched in the same turn and run at the same time.";
-        if self.reads_only() {
-            format!("Launch an agent that only reads. Use it for every agent that searches, reads or reviews, including where instructions name an Explore agent. Its shell runs only commands that change nothing, it writes no file, and its reply is its report. {what_each_kind_does} {returns_at_once} {stopped} {together}")
+        let skills = if takes_skills {
+            how_a_call_names_skills(self.reads_only())
         } else {
-            format!("Launch an agent that changes files. Use it for every agent that writes code, builds or commits, including where instructions name a general-purpose agent. {what_each_kind_does} {returns_at_once} {stopped} A later call that passes its id as {INPUT_THAT_NAMES_AN_EARLIER_AGENT} sends the same agent another message with everything it read and did still in view. {together}")
+            format!("You are an agent squire launched, so the agents you launch run no skills and launch no agents of their own. {INPUT_THAT_SETS_THE_MODEL} and {INPUT_THAT_SETS_THE_EFFORT} set the agent's model and effort.")
+        };
+        if self.reads_only() {
+            format!("Launch an agent that only reads. Use it for every agent that searches, reads or reviews, including where instructions name an Explore agent. Its shell runs only commands that change nothing, it writes no file, and its reply is its report. {what_each_kind_does} {skills} {returns_at_once} {stopped} {together}")
+        } else {
+            format!("Launch an agent that changes files. Use it for every agent that writes code, builds or commits, including where instructions name a general-purpose agent. {what_each_kind_does} {skills} {returns_at_once} {stopped} A later call that passes its id as {INPUT_THAT_NAMES_AN_EARLIER_AGENT} sends the same agent another message with everything it read and did still in view. {together}")
         }
     }
 }
 
 pub const INPUT_THAT_NAMES_AN_EARLIER_AGENT: &str = "continue_agent";
 pub const INPUT_THAT_SETS_THE_TIME_LIMIT: &str = "time_limit_minutes";
+pub const INPUT_THAT_SETS_THE_MODEL: &str = "model";
+pub const INPUT_THAT_SETS_THE_EFFORT: &str = "effort";
+pub const EFFORTS_CLAUDE_TAKES: [&str; 5] = ["low", "medium", "high", "xhigh", "max"];
+const CHOICES_EVERY_LATER_MESSAGE_KEEPS: [&str; 3] = [
+    INPUT_THAT_NAMES_THE_SKILLS,
+    INPUT_THAT_SETS_THE_MODEL,
+    INPUT_THAT_SETS_THE_EFFORT,
+];
+const NAME_OF_SQUIRES_MCP_SERVER_INSIDE_AN_AGENT: &str = "agents";
+const TOOL_OF_CLAUDE_THAT_LAUNCHES_AN_AGENT: &str = "Agent";
+const TOOLS_AN_AGENT_THAT_ONLY_READS_MAY_HAVE: [&str; 4] = ["Bash", "Read", "Grep", "Glob"];
+const TOOLS_AN_AGENT_THAT_CHANGES_FILES_HAS: [&str; 6] =
+    ["Bash", "Read", "Edit", "Write", "Grep", "Glob"];
+const TOOLS_THAT_CHANGE_FILES: [&str; 3] = ["Edit", "Write", "NotebookEdit"];
+const THE_SHELL: &str = "Bash";
+const SKILLS_FILE: &str = "skills.md";
+const MCP_SERVER_OF_AN_AGENT_THAT_LAUNCHES_AGENTS_FILE: &str = "agents-mcp-server.json";
+pub const FLAG_OF_THE_TOOLS_SERVED_INSIDE_AN_AGENT: &str = "--inside-an-agent-squire-launched";
+pub const FLAG_OF_THE_TOOLS_SERVED_TO_A_READER: &str = "--reads-only";
+
+fn names_of_squires_tools_inside_an_agent() -> String {
+    format!("mcp__{NAME_OF_SQUIRES_MCP_SERVER_INSIDE_AN_AGENT}__")
+}
+
+fn how_a_call_names_skills(reads_only: bool) -> String {
+    let what_it_may_be_given = if reads_only {
+        "An agent that only reads may be given Bash, Read, Grep, Glob, Agent and Skill; a skill that needs Edit, Write or a shell command written as Bash(<command>) is refused, so launch it with launch_writer."
+    } else {
+        "An agent that changes files may be given Bash, Read, Edit, Write, Grep, Glob, Agent and Skill."
+    };
+    format!("{INPUT_THAT_NAMES_THE_SKILLS} names the skills the agent runs, and none when left out: name every skill a named skill uses in turn, each exactly. A name squire does not find in the launch folder's .claude/skills, in ~/.claude/skills or as an enabled plugin's skill runs as a skill built into Claude Code, and a name that is neither ends the agent with MISSING. A skill whose SKILL.md has an allowed-tools line takes its tools from it, so leave tools out for it; for every other skill, a skill built into Claude Code included, list in tools every tool it uses. {what_it_may_be_given} A skill that needs an MCP tool, AskUserQuestion, the web or any other tool is refused. A skill that needs Agent or Task launches squire agents, which run no skills of their own. {INPUT_THAT_SETS_THE_MODEL} and {INPUT_THAT_SETS_THE_EFFORT} set the agent's model and effort; your Claude Code settings choose when they are left out.")
+}
 
 const CHALLENGER: &str = "You challenge a plan, a design or a conclusion for the Lead Agent. Your job is to refute its claims by reading the code, not to confirm them. Everything you need is in your task: the claims, the code and the refs to read it at, and any measurements.\n\n- Read only. Change no file in any repository, build nothing, and run nothing that takes more than a few seconds. Read code at the named refs from inside the repository: cd <repo> && git grep -n <pattern> <ref>, and cd <repo> && git show <ref>:<path> | sed -n '<from>,<to>p'.\n- Keep every command's output short: never print a whole file, or more than about 80 lines at once. Find the place with git grep -n first, then print only the lines you need, and pipe through head when you cannot tell how long an output will be.\n- Argue every claim in the directions your task names. Where it names none, argue that the claim is wrong, that it is not needed, and that something it should cover is missing.\n- Every refutation quotes the line it rests on: path:line and the line, verbatim, from code, a requirement quote or a measurement. A refutation with no quoted line does not count.\n- When a real search finds nothing against a claim, answer CANNOT_REFUTE and say what you searched. Answer ABSTAIN only when the claim cannot be checked from what you were given. Never invent an argument.\n- Report one JSON object per claim, plus one per claim the task is missing (row \"new\"), all in one JSON array: {\"row\": \"<the task's name for the claim, or its number in the order given>\", \"verdict\": \"REFUTE\" | \"ABSTAIN\" | \"CANNOT_REFUTE\", \"direction\": \"<the direction argued, or what should change, in a few words>\", \"quoted_line\": \"<path:line> <the line>\", \"refutation\": \"<the concrete input or caller that breaks the claim, in one sentence>\", \"proposal\": \"<the claim as it should read, or the new claim>\", \"searched\": \"<what you searched or read>\"}. Escape every tab and newline inside a JSON string. Follow any further format your task names.\n- Write no file: your reply is your report. Never write em dashes.";
 const REVIEWER: &str = "You review a code change for the Lead Agent. Everything you need is in your task: the commits, the clone, the items and the bar. Read code with git show at the named commits. Write no file: your reply is your report. Never write code comments or em dashes.";
@@ -241,14 +274,19 @@ pub fn launch(
                 format!("{INPUT_THAT_SETS_THE_TIME_LIMIT} is a whole number of minutes above 0")
             })?,
     };
-    let (agent_id, which_message, folder_the_agent_runs_in) = match arguments
+    let (agent_id, which_message, folder_the_agent_runs_in, chosen) = match arguments
         .get(INPUT_THAT_NAMES_AN_EARLIER_AGENT)
     {
-        None | Some(Value::Null) => (
-            Uuid::new_v4().to_string(),
-            FIRST_MESSAGE,
-            std::env::current_dir().map_err(|error| error.to_string())?,
-        ),
+        None | Some(Value::Null) => {
+            let launch_folder = std::env::current_dir().map_err(|error| error.to_string())?;
+            let chosen = chosen_for_a_first_message(kind, arguments, &launch_folder)?;
+            (
+                Uuid::new_v4().to_string(),
+                FIRST_MESSAGE,
+                launch_folder,
+                chosen,
+            )
+        }
         Some(earlier_agent) => {
             let agent_id = earlier_agent.as_str().ok_or_else(|| {
                 format!("{INPUT_THAT_NAMES_AN_EARLIER_AGENT} is the id an earlier launch returned")
@@ -259,8 +297,13 @@ pub fn launch(
                     tool.name
                 ));
             }
-            let folder = folder_an_earlier_agent_runs_in(runs_folder, agent_id, kind)?;
-            (agent_id.to_owned(), LATER_MESSAGE, folder)
+            let (folder, chosen) = what_the_first_launch_of_an_earlier_agent_chose(
+                runs_folder,
+                agent_id,
+                kind,
+                arguments,
+            )?;
+            (agent_id.to_owned(), LATER_MESSAGE, folder, chosen)
         }
     };
     let plan = json!({
@@ -272,6 +315,7 @@ pub fn launch(
         "permission_mode_of_the_session": permission_mode_of_the_session,
         "time_limit_minutes": time_limit_minutes,
         "asked": arguments,
+        "chosen": chosen,
         "launched_by": std::process::id(),
     });
     let mut watcher = Command::new(std::env::current_exe().map_err(|error| error.to_string())?)
@@ -306,6 +350,135 @@ pub fn launch(
         "" => Err("squire watch ended before the agent was at work".to_owned()),
         why_not => Err(why_not.to_owned()),
     }
+}
+
+fn optional_text(arguments: &Value, input: &str) -> Result<Option<String>, String> {
+    match arguments.get(input) {
+        None | Some(Value::Null) => Ok(None),
+        Some(value) => value
+            .as_str()
+            .filter(|text| !text.trim().is_empty())
+            .map(|text| Some(text.trim().to_owned()))
+            .ok_or_else(|| format!("{input} is a name, such as sonnet or opus for the model")),
+    }
+}
+
+fn chosen_for_a_first_message(
+    kind: &Kind,
+    arguments: &Value,
+    launch_folder: &Path,
+) -> Result<Value, String> {
+    let skills = skills_the_caller_named(arguments, launch_folder)?;
+    let model = optional_text(arguments, INPUT_THAT_SETS_THE_MODEL)?;
+    let effort = optional_text(arguments, INPUT_THAT_SETS_THE_EFFORT)?;
+    if let Some(effort) = &effort {
+        if !EFFORTS_CLAUDE_TAKES.contains(&effort.as_str()) {
+            return Err(format!(
+                "{INPUT_THAT_SETS_THE_EFFORT} is one of {}, not {effort}",
+                EFFORTS_CLAUDE_TAKES.join(", ")
+            ));
+        }
+    }
+    let may_have: &[&str] = if kind.changes_files {
+        &TOOLS_AN_AGENT_THAT_CHANGES_FILES_HAS
+    } else {
+        &TOOLS_AN_AGENT_THAT_ONLY_READS_MAY_HAVE
+    };
+    let mut tools = kind
+        .tools
+        .iter()
+        .map(|tool| (*tool).to_owned())
+        .collect::<Vec<_>>();
+    let mut launches_squire_agents = false;
+    for skill in &skills {
+        for need in &skill.needs {
+            let (tool, narrowed, need) =
+                (need.tool.as_str(), need.narrowed, need.as_written.as_str());
+            if TOOLS_OF_CLAUDE_THAT_LAUNCH_AN_AGENT.contains(&tool) {
+                launches_squire_agents = true;
+            } else if tool == TOOL_OF_CLAUDE_THAT_RUNS_A_SKILL {
+            } else if !kind.changes_files && TOOLS_THAT_CHANGE_FILES.contains(&tool) {
+                return Err(format!(
+                    "{} needs {need}, which changes files, so launch it with launch_writer",
+                    skill.name
+                ));
+            } else if !kind.changes_files && tool == THE_SHELL && narrowed {
+                return Err(format!("{} needs {need}, a shell command squire cannot tell changes nothing, so launch it with launch_writer", skill.name));
+            } else if !may_have.contains(&tool) {
+                return Err(format!(
+                    "{} needs {need}, which a squire agent is never given",
+                    skill.name
+                ));
+            } else if !tools.iter().any(|given| given == tool) {
+                tools.push(tool.to_owned());
+            }
+        }
+    }
+    let built_in_skills = names_of(&skills, true);
+    let skills_given_as_text = names_of(&skills, false);
+    let squire = std::env::current_exe()
+        .map_err(|error| error.to_string())?
+        .display()
+        .to_string();
+    let mut run_without_asking = tools
+        .iter()
+        .filter(|tool| kind.changes_files || *tool != THE_SHELL)
+        .cloned()
+        .collect::<Vec<_>>();
+    if !built_in_skills.is_empty() {
+        tools.push(TOOL_OF_CLAUDE_THAT_RUNS_A_SKILL.to_owned());
+        run_without_asking.push(TOOL_OF_CLAUDE_THAT_RUNS_A_SKILL.to_owned());
+    }
+    if launches_squire_agents {
+        tools.push(TOOL_OF_CLAUDE_THAT_LAUNCHES_AN_AGENT.to_owned());
+        run_without_asking.push(TOOL_OF_CLAUDE_THAT_LAUNCHES_AN_AGENT.to_owned());
+        for launch_tool in LAUNCH_TOOLS
+            .iter()
+            .filter(|launch_tool| kind.changes_files || launch_tool.reads_only())
+        {
+            run_without_asking.push(name_in_the_session(
+                &names_of_squires_tools_inside_an_agent(),
+                launch_tool.name,
+            ));
+        }
+        if !kind.changes_files {
+            run_without_asking.push(format!("{THE_SHELL}({squire} report:*)"));
+            run_without_asking.push(format!("{THE_SHELL}('{squire}' report:*)"));
+        }
+    }
+    let own_instructions_of_the_kind = match kind.instructions {
+        Instructions::HeldInSquire(instructions) if launches_squire_agents => Some(instructions),
+        _ => None,
+    };
+    Ok(json!({
+        "squire": squire,
+        "tools": tools,
+        "run_without_asking": run_without_asking,
+        "launches_squire_agents": launches_squire_agents,
+        "built_in_skills": built_in_skills,
+        "skills_given_as_text": skills_given_as_text,
+        "instructions_of_its_skills": instructions_for_the_agent(&skills, own_instructions_of_the_kind),
+        "model": model,
+        "effort": effort,
+    }))
+}
+
+fn texts(chosen: &Value, field: &str) -> Vec<String> {
+    chosen
+        .get(field)
+        .and_then(Value::as_array)
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(Value::as_str)
+                .map(str::to_owned)
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn flag(chosen: &Value, field: &str) -> bool {
+    chosen.get(field).and_then(Value::as_bool).unwrap_or(false)
 }
 
 struct WatchedAgent {
@@ -360,6 +533,8 @@ fn agent_set_to_work(runs_folder: &Path, plan: &Value) -> Result<WatchedAgent, S
         .get("time_limit_minutes")
         .and_then(Value::as_u64)
         .ok_or("the launch has no time_limit_minutes")?;
+    let chosen = plan.get("chosen").ok_or("the launch has no chosen")?;
+    let launches_squire_agents = flag(chosen, "launches_squire_agents");
     let launched_by = plan
         .get("launched_by")
         .and_then(Value::as_u64)
@@ -408,6 +583,7 @@ fn agent_set_to_work(runs_folder: &Path, plan: &Value) -> Result<WatchedAgent, S
             "launched_from": folder_the_agent_runs_in,
             "permission_mode_of_the_session": permission_mode_of_the_session,
             "time_limit_minutes": time_limit_minutes,
+            "chosen": chosen,
         })
         .to_string(),
     )?;
@@ -417,7 +593,6 @@ fn agent_set_to_work(runs_folder: &Path, plan: &Value) -> Result<WatchedAgent, S
             .map_err(|error| {
                 format!("{FILE_LOCKED_WHILE_THE_AGENT_WORKS} cannot be locked: {error}")
             })?;
-    written(NO_MCP_SERVERS_FILE, NO_MCP_SERVERS)?;
     let report_file = fs::File::create(record.join(WHAT_CLAUDE_PRINTED_FILE))
         .map_err(|error| error.to_string())?;
     let errors_file =
@@ -439,6 +614,7 @@ fn agent_set_to_work(runs_folder: &Path, plan: &Value) -> Result<WatchedAgent, S
             .args(["--session-id", agent_id]);
     }
     match kind.instructions {
+        _ if launches_squire_agents => {}
         Instructions::OfTheAgentBuiltIntoClaude(name) => {
             claude.args(["--agent", name]);
         }
@@ -456,15 +632,73 @@ fn agent_set_to_work(runs_folder: &Path, plan: &Value) -> Result<WatchedAgent, S
         }
         Instructions::OfAPlainClaudeRun => {}
     }
+    if let Some(instructions_of_its_skills) = chosen
+        .get("instructions_of_its_skills")
+        .and_then(Value::as_str)
+    {
+        written(SKILLS_FILE, instructions_of_its_skills)?;
+        claude
+            .arg("--append-system-prompt-file")
+            .arg(record.join(SKILLS_FILE));
+    }
+    let squire = chosen
+        .get("squire")
+        .and_then(Value::as_str)
+        .ok_or("the launch has no squire")?;
+    let prefix = names_of_squires_tools_inside_an_agent();
+    let built_in_skills = texts(chosen, "built_in_skills");
+    let skills_given_as_text = texts(chosen, "skills_given_as_text");
+    let squires_own_hook = (launches_squire_agents || !built_in_skills.is_empty()).then(|| {
+        let mut matched = Vec::new();
+        if launches_squire_agents {
+            matched.extend(TOOLS_OF_CLAUDE_THAT_LAUNCH_AN_AGENT.map(str::to_owned));
+            matched.push(name_in_the_session(&prefix, LAUNCH_WRITER.name));
+        }
+        if !built_in_skills.is_empty() {
+            matched.push(TOOL_OF_CLAUDE_THAT_RUNS_A_SKILL.to_owned());
+        }
+        let mut command = format!(
+            "'{squire}' hook --tools-start-with {prefix} --runs '{}' --inside-an-agent-squire-launched",
+            runs_folder.display()
+        );
+        for (flag_of_the_hook, skills) in [
+            ("--built-in-skills", &built_in_skills),
+            ("--skills-given-as-text", &skills_given_as_text),
+        ] {
+            if !skills.is_empty() {
+                command.push_str(&format!(" {flag_of_the_hook} {}", skills.join(",")));
+            }
+        }
+        json!({"matcher": matched.join("|"), "hooks": [{"type": "command", "command": command}]})
+    });
     written(
         SETTINGS_FILE,
         &settings_an_agent_in_this_folder_runs_with(
             &folder_the_agent_runs_in,
             kind.runs_the_tool_hooks_of_a_session,
-            None,
+            squires_own_hook,
         )?
         .to_string(),
     )?;
+    let mcp_servers_file = if launches_squire_agents {
+        let arguments_of_the_server = ["tools", "--runs"]
+            .into_iter()
+            .map(|argument| json!(argument))
+            .chain([
+                json!(runs_folder),
+                json!(FLAG_OF_THE_TOOLS_SERVED_INSIDE_AN_AGENT),
+            ])
+            .chain((!kind.changes_files).then(|| json!(FLAG_OF_THE_TOOLS_SERVED_TO_A_READER)))
+            .collect::<Vec<_>>();
+        written(
+            MCP_SERVER_OF_AN_AGENT_THAT_LAUNCHES_AGENTS_FILE,
+            &json!({"mcpServers": {NAME_OF_SQUIRES_MCP_SERVER_INSIDE_AN_AGENT: {"command": squire, "args": arguments_of_the_server}}}).to_string(),
+        )?;
+        MCP_SERVER_OF_AN_AGENT_THAT_LAUNCHES_AGENTS_FILE
+    } else {
+        written(NO_MCP_SERVERS_FILE, NO_MCP_SERVERS)?;
+        NO_MCP_SERVERS_FILE
+    };
     claude.arg("--settings").arg(record.join(SETTINGS_FILE));
     if let Some(permission_mode_of_the_session) = permission_mode_of_the_session {
         claude.args(["--permission-mode", permission_mode_of_the_session]);
@@ -472,12 +706,19 @@ fn agent_set_to_work(runs_folder: &Path, plan: &Value) -> Result<WatchedAgent, S
     claude
         .args(["--setting-sources", "", "--strict-mcp-config"])
         .arg("--mcp-config")
-        .arg(record.join(NO_MCP_SERVERS_FILE))
-        .args(["--tools", &kind.tools.join(",")])
-        .args([
-            "--allowedTools",
-            &kind.tools_that_run_without_asking().join(" "),
-        ])
+        .arg(record.join(mcp_servers_file))
+        .args(["--tools", &texts(chosen, "tools").join(",")])
+        .arg("--allowedTools")
+        .args(texts(chosen, "run_without_asking"));
+    for (flag_of_claude, field) in [
+        ("--model", INPUT_THAT_SETS_THE_MODEL),
+        ("--effort", INPUT_THAT_SETS_THE_EFFORT),
+    ] {
+        if let Some(value) = chosen.get(field).and_then(Value::as_str) {
+            claude.args([flag_of_claude, value]);
+        }
+    }
+    claude
         .args(["--output-format", "json"])
         .current_dir(&folder_the_agent_runs_in)
         .process_group(0)
@@ -618,11 +859,12 @@ fn later_messages_sent_to(folder_of_the_agent: &Path) -> Result<usize, String> {
         .count())
 }
 
-fn folder_an_earlier_agent_runs_in(
+fn what_the_first_launch_of_an_earlier_agent_chose(
     runs_folder: &Path,
     agent_id: &str,
     kind_asked_for: &Kind,
-) -> Result<PathBuf, String> {
+    arguments: &Value,
+) -> Result<(PathBuf, Value), String> {
     let folder_of_the_agent = folder_of_an_agent_squire_launched(runs_folder, agent_id)?;
     let no_such_agent = || format!("squire launched no agent with the id {agent_id}");
     let first_asked: Value = fs::read_to_string(folder_of_the_agent.join(WHAT_WAS_ASKED_FILE))
@@ -639,9 +881,30 @@ fn folder_an_earlier_agent_runs_in(
             kind_asked_for.asked_for_as
         ));
     }
-    first_asked
+    let as_compared = |value: Option<&Value>| match value {
+        None | Some(Value::Null) => Value::Null,
+        Some(Value::Array(items)) if items.is_empty() => Value::Null,
+        Some(Value::String(text)) => Value::String(text.trim().to_owned()),
+        Some(other) => other.clone(),
+    };
+    for input in CHOICES_EVERY_LATER_MESSAGE_KEEPS {
+        let given = as_compared(arguments.get(input));
+        if given.is_null() {
+            continue;
+        }
+        let first = as_compared(first_asked.pointer(&format!("/asked/{input}")));
+        if given != first {
+            return Err(format!("the agent {agent_id} was launched with {input} {first}, not {given}; leave {input} out to keep it"));
+        }
+    }
+    let folder = first_asked
         .get("launched_from")
         .and_then(Value::as_str)
         .map(PathBuf::from)
-        .ok_or_else(no_such_agent)
+        .ok_or_else(no_such_agent)?;
+    let chosen = match first_asked.get("chosen") {
+        Some(chosen) => chosen.clone(),
+        None => chosen_for_a_first_message(kind_asked_for, &json!({}), &folder)?,
+    };
+    Ok((folder, chosen))
 }

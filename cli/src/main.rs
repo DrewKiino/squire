@@ -15,7 +15,7 @@ use clap::{Parser, Subcommand};
 use crate::launched_agent::{report_once_an_agent_ended, watch_an_agent, LAUNCH_WRITER};
 use crate::permission_mode_handover::hand_over_the_permission_mode_of_the_session;
 use crate::session_hook::{answer_to_a_tool_call_about_to_run, name_in_the_session, WhereTheHookRuns};
-use crate::tools_server::serve_the_launch_tools;
+use crate::tools_server::{serve_the_launch_tools, WhoTheToolsServe};
 
 const RUNS_FOLDER_UNDER_HOME: &str = ".squire/runs";
 
@@ -42,6 +42,13 @@ enum Command {
             help = "where the record of each launched agent goes, ~/.squire/runs when left out"
         )]
         runs: Option<PathBuf>,
+        #[arg(
+            long,
+            help = "serve an agent squire launched: the agents it launches run no skills and launch no agents of their own"
+        )]
+        inside_an_agent_squire_launched: bool,
+        #[arg(long, help = "serve launch_reader alone")]
+        reads_only: bool,
     },
     #[command(
         about = "wait until an agent that was launched without waiting ends, then print its report"
@@ -104,8 +111,18 @@ enum Command {
 
 fn main() -> ExitCode {
     let outcome = match Squire::parse().command {
-        Command::Tools { runs } => runs_folder_or_default(runs).map(|runs_folder| {
-            serve_the_launch_tools(&runs_folder);
+        Command::Tools {
+            runs,
+            inside_an_agent_squire_launched,
+            reads_only,
+        } => runs_folder_or_default(runs).map(|runs_folder| {
+            serve_the_launch_tools(
+                &runs_folder,
+                &WhoTheToolsServe {
+                    inside_an_agent_squire_launched,
+                    reads_only,
+                },
+            );
         }),
         Command::Report { agent_id, runs } => runs_folder_or_default(runs)
             .and_then(|runs_folder| report_once_an_agent_ended(&runs_folder, &agent_id))

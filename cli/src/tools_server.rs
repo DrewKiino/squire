@@ -6,9 +6,11 @@ use std::thread;
 use serde_json::{json, Value};
 
 use crate::launched_agent::{
-    launch, LaunchTool, INPUT_THAT_NAMES_AN_EARLIER_AGENT, INPUT_THAT_SETS_THE_TIME_LIMIT,
+    launch, LaunchTool, EFFORTS_CLAUDE_TAKES, INPUT_THAT_NAMES_AN_EARLIER_AGENT,
+    INPUT_THAT_SETS_THE_EFFORT, INPUT_THAT_SETS_THE_MODEL, INPUT_THAT_SETS_THE_TIME_LIMIT,
     LAUNCH_TOOLS,
 };
+use crate::named_skills::INPUT_THAT_NAMES_THE_SKILLS;
 use crate::permission_mode_handover::permission_mode_handed_over_for_this_call;
 
 const SERVER_NAME: &str = "squire";
@@ -16,7 +18,27 @@ const PROTOCOL_VERSION_WHEN_THE_CLIENT_NAMES_NONE: &str = "2025-06-18";
 const JSON_RPC_VERSION: &str = "2.0";
 const METHOD_NOT_FOUND: i64 = -32601;
 
-pub fn serve_the_launch_tools(runs_folder: &Path) {
+#[derive(Clone, Copy)]
+pub struct WhoTheToolsServe {
+    pub inside_an_agent_squire_launched: bool,
+    pub reads_only: bool,
+}
+
+impl WhoTheToolsServe {
+    fn tools(&self) -> impl Iterator<Item = &'static LaunchTool> + '_ {
+        LAUNCH_TOOLS
+            .iter()
+            .copied()
+            .filter(|tool| self.serves(tool))
+    }
+
+    fn serves(&self, tool: &LaunchTool) -> bool {
+        !self.reads_only || tool.reads_only()
+    }
+}
+
+pub fn serve_the_launch_tools(runs_folder: &Path, who: &WhoTheToolsServe) {
+    let who = *who;
     let standard_output = Arc::new(Mutex::new(std::io::stdout()));
     let mut launches_under_way = Vec::new();
     for line in std::io::stdin().lock().lines() {
@@ -45,7 +67,17 @@ pub fn serve_the_launch_tools(runs_folder: &Path) {
                 let Some(tool) = LaunchTool::named(asked_for) else {
                     return reply_with(failed(format!("squire has no tool named {asked_for}")));
                 };
+                if !who.serves(tool) {
+                    return reply_with(failed(format!("squire has no tool named {asked_for} here")));
+                }
                 let arguments = parameters.get("arguments").cloned().unwrap_or(Value::Null);
+                let names_skills = !matches!(
+                    arguments.get(INPUT_THAT_NAMES_THE_SKILLS),
+                    None | Some(Value::Null)
+                );
+                if who.inside_an_agent_squire_launched && names_skills {
+                    return reply_with(failed("You are an agent squire launched, so the agents you launch run no skills and launch no agents of their own. Launch it again without skills.".to_owned()));
+                }
                 let permission_mode_of_the_session = if tool.reads_only() {
                     None
                 } else {
@@ -60,7 +92,7 @@ pub fn serve_the_launch_tools(runs_folder: &Path) {
             }));
             continue;
         }
-        let reply = match answer_to(method, &parameters) {
+        let reply = match answer_to(method, &parameters, &who) {
             Some(result) => {
                 json!({"jsonrpc": JSON_RPC_VERSION, "id": request_id, "result": result})
             }
@@ -116,27 +148,37 @@ fn write_reply(standard_output: &Mutex<std::io::Stdout>, reply: &Value) {
     let _ = writeln!(standard_output, "{reply}").and_then(|()| standard_output.flush());
 }
 
-fn what_the_tools_are_for() -> String {
-    LAUNCH_TOOLS
-        .iter()
-        .map(|tool| format!("{}: {}", tool.name, tool.what_it_is_for()))
+fn what_the_tools_are_for(who: &WhoTheToolsServe) -> String {
+    who.tools()
+        .map(|tool| {
+            format!(
+                "{}: {}",
+                tool.name,
+                tool.what_it_is_for(!who.inside_an_agent_squire_launched)
+            )
+        })
         .collect::<Vec<_>>()
         .join("\n\n")
 }
 
-fn description_of(tool: &LaunchTool) -> Value {
+fn description_of(tool: &LaunchTool, who: &WhoTheToolsServe) -> Value {
     let mut properties = json!({
         "description": {"type": "string", "description": "A short (3-5 word) description of the task"},
         "prompt": {"type": "string", "description": "The task for the agent to perform"},
         "subagent_type": {"type": "string", "enum": tool.kind_names(), "description": "The kind of agent to launch"},
         INPUT_THAT_SETS_THE_TIME_LIMIT: {"type": "integer", "minimum": 1, "description": format!("Minutes after which the agent is stopped, {} when left out", tool.default_time_limit_minutes())},
+        INPUT_THAT_SETS_THE_MODEL: {"type": "string", "description": "The agent's model, such as sonnet or opus; your Claude Code settings choose when left out"},
+        INPUT_THAT_SETS_THE_EFFORT: {"type": "string", "enum": EFFORTS_CLAUDE_TAKES, "description": "The agent's effort; your Claude Code settings choose when left out"},
     });
+    if !who.inside_an_agent_squire_launched {
+        properties[INPUT_THAT_NAMES_THE_SKILLS] = json!({"type": "array", "description": "Skills the agent runs; none when left out. The tool's description says how to name them", "items": {"type": "object", "properties": {"name": {"type": "string", "description": "The skill's name, such as commit, code-review or plugin:skill"}, "tools": {"type": "array", "items": {"type": "string"}, "description": "Every tool the skill uses, only for a skill whose SKILL.md has no allowed-tools line"}}, "required": ["name"]}});
+    }
     if tool.takes_more_messages() {
         properties[INPUT_THAT_NAMES_AN_EARLIER_AGENT] = json!({"type": "string", "description": "The id an earlier launch returned. The prompt then goes to that agent as its next message and no new agent is launched"});
     }
     json!({
         "name": tool.name,
-        "description": tool.what_it_is_for(),
+        "description": tool.what_it_is_for(!who.inside_an_agent_squire_launched),
         "annotations": {"readOnlyHint": tool.reads_only()},
         "inputSchema": {
             "type": "object",
@@ -146,7 +188,7 @@ fn description_of(tool: &LaunchTool) -> Value {
     })
 }
 
-fn answer_to(method: &str, parameters: &Value) -> Option<Value> {
+fn answer_to(method: &str, parameters: &Value, who: &WhoTheToolsServe) -> Option<Value> {
     match method {
         "initialize" => Some(json!({
             "protocolVersion": parameters
@@ -155,11 +197,11 @@ fn answer_to(method: &str, parameters: &Value) -> Option<Value> {
                 .unwrap_or(PROTOCOL_VERSION_WHEN_THE_CLIENT_NAMES_NONE),
             "capabilities": {"tools": {}},
             "serverInfo": {"name": SERVER_NAME, "version": env!("CARGO_PKG_VERSION")},
-            "instructions": what_the_tools_are_for(),
+            "instructions": what_the_tools_are_for(who),
         })),
         "ping" => Some(json!({})),
         "tools/list" => Some(json!({
-            "tools": LAUNCH_TOOLS.iter().map(|tool| description_of(tool)).collect::<Vec<_>>()
+            "tools": who.tools().map(|tool| description_of(tool, who)).collect::<Vec<_>>()
         })),
         _ => None,
     }
