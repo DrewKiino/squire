@@ -8,6 +8,7 @@ const SETTINGS_FILES_OF_A_FOLDER: [&str; 2] =
     [".claude/settings.json", ".claude/settings.local.json"];
 const HOOKS_THAT_RUN_AROUND_A_TOOL_CALL: [&str; 2] = ["PreToolUse", "PostToolUse"];
 const SETTINGS_THAT_CHOOSE_THE_MODEL: [&str; 3] = ["model", "effortLevel", "modelSettings"];
+const PERMISSION_LISTS_THAT_ONLY_TAKE_AWAY: [&str; 2] = ["deny", "ask"];
 
 pub fn settings_an_agent_in_this_folder_runs_with(
     folder: &Path,
@@ -22,13 +23,18 @@ pub fn settings_an_agent_in_this_folder_runs_with(
     );
     let mut hooks_of_each_event =
         HOOKS_THAT_RUN_AROUND_A_TOOL_CALL.map(|hook_event| (hook_event, Vec::<Value>::new()));
+    let mut rules_of_each_list =
+        PERMISSION_LISTS_THAT_ONLY_TAKE_AWAY.map(|list| (list, Vec::<Value>::new()));
     let mut settings_of_the_agent = Map::new();
     for settings_file in settings_files_from_widest_to_narrowest {
         let Ok(settings_text) = fs::read_to_string(&settings_file) else {
             continue;
         };
         let settings: Value = serde_json::from_str(&settings_text).map_err(|error| {
-            format!("{} cannot be read as JSON: {error}", settings_file.display())
+            format!(
+                "{} cannot be read as JSON: {error}",
+                settings_file.display()
+            )
         })?;
         for setting in SETTINGS_THAT_CHOOSE_THE_MODEL {
             if let Some(value) = settings.get(setting) {
@@ -43,6 +49,22 @@ pub fn settings_an_agent_in_this_folder_runs_with(
                 .unwrap_or_default();
             hooks_so_far.extend(hooks_of_this_file);
         }
+        for (list, rules_so_far) in &mut rules_of_each_list {
+            let rules_of_this_file = settings
+                .pointer(&format!("/permissions/{list}"))
+                .and_then(Value::as_array)
+                .cloned()
+                .unwrap_or_default();
+            rules_so_far.extend(rules_of_this_file);
+        }
+    }
+    let permission_rules = rules_of_each_list
+        .into_iter()
+        .filter(|(_, rules)| !rules.is_empty())
+        .map(|(list, rules)| (list.to_owned(), Value::Array(rules)))
+        .collect::<Map<String, Value>>();
+    if !permission_rules.is_empty() {
+        settings_of_the_agent.insert("permissions".to_owned(), Value::Object(permission_rules));
     }
     if takes_the_tool_hooks {
         let tool_hooks = hooks_of_each_event

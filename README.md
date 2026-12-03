@@ -50,16 +50,18 @@ Agents run on the model and effort your Claude Code settings choose.
 
 ## Use
 
-Ask Claude Code for agents the way you already do. When it reaches for its built-in Agent tool, squire's hook turns the call away and names `launch_agent`, and the session launches through squire instead.
+Ask Claude Code for agents the way you already do. When it reaches for its built-in Agent tool, squire's hook turns the call away and names squire's two tools, and the session launches through squire instead.
 
-| Kind | Job |
-|---|---|
-| `explorer` | searches and reads code to answer questions |
-| `challenger` | argues against a plan, checking each claim against the code |
-| `reviewer` | reviews a code change for faults |
-| `simplifier` | looks for code that could be simpler or reused |
-| `builder` | writes code, runs builds and commits |
-| `spiker` | builds something throwaway to answer one question |
+| Tool | Kind | Job |
+|---|---|---|
+| `launch_reader` | `explorer` | searches and reads code to answer questions |
+| `launch_reader` | `challenger` | argues against a plan, checking each claim against the code |
+| `launch_reader` | `reviewer` | reviews a code change for faults |
+| `launch_reader` | `simplifier` | looks for code that could be simpler or reused |
+| `launch_writer` | `builder` | writes code, runs builds and commits |
+| `launch_writer` | `spiker` | builds something throwaway to answer one question |
+
+A reader's shell runs only commands that change nothing. Every agent keeps your `deny` and `ask` permission rules, and is stopped after its time limit (an hour for readers, four hours for writers, unless the call sets `time_limit_minutes`) or when your session ends.
 
 Every launch returns as soon as the agent starts, and `squire report AGENT_ID` prints its report when it ends. A builder or spiker can be sent more messages.
 

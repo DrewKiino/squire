@@ -8,7 +8,7 @@
     {
       "name": "squire",
       "source": "./plugin",
-      "description": "Gives a session launch_agent, which starts explorer, challenger, reviewer, simplifier, builder and spiker agents as lean separate runs."
+      "description": "Gives a session launch_reader, which starts explorer, challenger, reviewer and simplifier agents, and launch_writer, which starts builder and spiker agents, as lean separate runs."
     }
   ]
 }

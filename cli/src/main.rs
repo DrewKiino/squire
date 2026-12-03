@@ -1,5 +1,6 @@
 mod launched_agent;
 mod permission_mode_handover;
+mod process_tree;
 mod run_cost;
 mod session_hook;
 mod session_settings;
@@ -10,10 +11,10 @@ use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
 
-use crate::launched_agent::report_once_an_agent_ended;
+use crate::launched_agent::{report_once_an_agent_ended, watch_an_agent, LAUNCH_WRITER};
 use crate::permission_mode_handover::hand_over_the_permission_mode_of_the_session;
-use crate::session_hook::answer_to_a_tool_call_about_to_run;
-use crate::tools_server::serve_launch_agent;
+use crate::session_hook::{answer_to_a_tool_call_about_to_run, name_in_the_session};
+use crate::tools_server::serve_the_launch_tools;
 
 const RUNS_FOLDER_UNDER_HOME: &str = ".squire/runs";
 
@@ -30,7 +31,9 @@ struct Squire {
 
 #[derive(Subcommand)]
 enum Command {
-    #[command(about = "serve launch_agent to a session over MCP on standard input and output")]
+    #[command(
+        about = "serve launch_reader and launch_writer to a session over MCP on standard input and output"
+    )]
     Tools {
         #[arg(
             long,
@@ -53,20 +56,28 @@ enum Command {
         runs: Option<PathBuf>,
     },
     #[command(
-        about = "answer a session's PreToolUse hook: refuse a built-in launch of a kind squire launches, and a launch in plan mode of a kind that changes files; hand every other launch through squire the session's permission mode"
+        about = "answer a session's PreToolUse hook: refuse a built-in launch of a kind squire launches, and a launch_writer call in plan mode; hand every other launch_writer call the session's permission mode"
     )]
     Hook {
         #[arg(
             long,
-            value_name = "TOOL_NAME",
-            help = "the name launch_agent has in the session, such as mcp__plugin_squire_agents__launch_agent"
+            value_name = "PREFIX",
+            help = "what the names of squire's tools start with in the session, such as mcp__plugin_squire_agents__"
         )]
-        launch_agent_is: String,
+        tools_start_with: String,
         #[arg(
             long,
             value_name = "FOLDER",
-            help = "the runs folder of the squire serving launch_agent, ~/.squire/runs when left out"
+            help = "the runs folder of the squire serving the session's tools, ~/.squire/runs when left out"
         )]
+        runs: Option<PathBuf>,
+    },
+    #[command(
+        hide = true,
+        about = "start one agent from the launch on standard input and stay with it until it ends, it runs out of time, or the session that launched it ends"
+    )]
+    Watch {
+        #[arg(long, value_name = "FOLDER")]
         runs: Option<PathBuf>,
     },
 }
@@ -74,28 +85,31 @@ enum Command {
 fn main() -> ExitCode {
     let outcome = match Squire::parse().command {
         Command::Tools { runs } => runs_folder_or_default(runs).map(|runs_folder| {
-            serve_launch_agent(&runs_folder);
+            serve_the_launch_tools(&runs_folder);
         }),
         Command::Report { agent_id, runs } => runs_folder_or_default(runs)
             .and_then(|runs_folder| report_once_an_agent_ended(&runs_folder, &agent_id))
             .map(|report| println!("{report}")),
+        Command::Watch { runs } => {
+            runs_folder_or_default(runs).and_then(|runs_folder| watch_an_agent(&runs_folder))
+        }
         Command::Hook {
-            launch_agent_is,
+            tools_start_with,
             runs,
         } => serde_json::from_reader::<_, serde_json::Value>(std::io::stdin().lock())
             .map_err(|error| format!("the hook's input cannot be read: {error}"))
             .and_then(|tool_call| {
                 if let Some(refusal) =
-                    answer_to_a_tool_call_about_to_run(&tool_call, &launch_agent_is)
+                    answer_to_a_tool_call_about_to_run(&tool_call, &tools_start_with)
                 {
                     println!("{refusal}");
                     return Ok(());
                 }
-                let a_launch_through_squire = tool_call
+                let a_launch_of_an_agent_that_changes_files = tool_call
                     .get("tool_name")
                     .and_then(serde_json::Value::as_str)
-                    == Some(launch_agent_is.as_str());
-                if !a_launch_through_squire {
+                    == Some(name_in_the_session(&tools_start_with, LAUNCH_WRITER.name).as_str());
+                if !a_launch_of_an_agent_that_changes_files {
                     return Ok(());
                 }
                 runs_folder_or_default(runs).and_then(|runs_folder| {

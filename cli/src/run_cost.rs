@@ -1,18 +1,25 @@
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
 
 use reeve::accounts::Accounts;
 use reeve::default_places::{store_path_when_none_is_named, transcripts_folder_when_none_is_named};
 use reeve::parse_run::read_new_transcript_lines;
 use reeve::store::Store;
 
-static ONE_RUN_READ_INTO_THE_STORE_AT_A_TIME: Mutex<()> = Mutex::new(());
+const FILE_LOCKED_WHILE_A_RUN_IS_READ_INTO_THE_STORE: &str = "reading-a-run-into-reeve.lock";
 
-pub fn list_price_usd_of_a_finished_run(session_id: &str) -> Result<Option<f64>, String> {
-    let _one_at_a_time = ONE_RUN_READ_INTO_THE_STORE_AT_A_TIME
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
+pub fn list_price_usd_of_a_finished_run(
+    runs_folder: &Path,
+    session_id: &str,
+) -> Result<Option<f64>, String> {
+    let _one_at_a_time =
+        fs::File::create(runs_folder.join(FILE_LOCKED_WHILE_A_RUN_IS_READ_INTO_THE_STORE))
+            .and_then(|file| file.lock().map(|()| file))
+            .map_err(|error| {
+                format!(
+                    "{FILE_LOCKED_WHILE_A_RUN_IS_READ_INTO_THE_STORE} cannot be locked: {error}"
+                )
+            })?;
     let transcript = transcript_of(session_id, &transcripts_folder_when_none_is_named()?)?;
     let store_path = store_path_when_none_is_named()?;
     {

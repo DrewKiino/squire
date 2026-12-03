@@ -6,18 +6,17 @@ use std::thread;
 use serde_json::{json, Value};
 
 use crate::launched_agent::{
-    agent_set_to_work, what_each_kind_does, INPUT_THAT_NAMES_AN_EARLIER_AGENT,
-    KINDS_SQUIRE_LAUNCHES,
+    launch, LaunchTool, INPUT_THAT_NAMES_AN_EARLIER_AGENT, INPUT_THAT_SETS_THE_TIME_LIMIT,
+    LAUNCH_TOOLS,
 };
 use crate::permission_mode_handover::permission_mode_handed_over_for_this_call;
 
 const SERVER_NAME: &str = "squire";
-const TOOL_NAME: &str = "launch_agent";
 const PROTOCOL_VERSION_WHEN_THE_CLIENT_NAMES_NONE: &str = "2025-06-18";
 const JSON_RPC_VERSION: &str = "2.0";
 const METHOD_NOT_FOUND: i64 = -32601;
 
-pub fn serve_launch_agent(runs_folder: &Path) {
+pub fn serve_the_launch_tools(runs_folder: &Path) {
     let standard_output = Arc::new(Mutex::new(std::io::stdout()));
     let mut launches_under_way = Vec::new();
     for line in std::io::stdin().lock().lines() {
@@ -36,20 +35,28 @@ pub fn serve_launch_agent(runs_folder: &Path) {
             let runs_folder = runs_folder.to_owned();
             let standard_output = Arc::clone(&standard_output);
             launches_under_way.push(thread::spawn(move || {
+                let reply_with = |result: Value| {
+                    write_reply(
+                        &standard_output,
+                        &json!({"jsonrpc": JSON_RPC_VERSION, "id": request_id, "result": result}),
+                    );
+                };
+                let asked_for = parameters.get("name").and_then(Value::as_str).unwrap_or("");
+                let Some(tool) = LaunchTool::named(asked_for) else {
+                    return reply_with(failed(format!("squire has no tool named {asked_for}")));
+                };
                 let arguments = parameters.get("arguments").cloned().unwrap_or(Value::Null);
-                let permission_mode_of_the_session =
-                    permission_mode_handed_over_for_this_call(&runs_folder, &parameters);
-                answer_a_launch(
+                let permission_mode_of_the_session = if tool.reads_only() {
+                    None
+                } else {
+                    permission_mode_handed_over_for_this_call(&runs_folder, &parameters)
+                };
+                reply_with(answer_a_launch(
                     &runs_folder,
+                    tool,
                     &arguments,
                     permission_mode_of_the_session.as_deref(),
-                    |result| {
-                        write_reply(
-                            &standard_output,
-                            &json!({"jsonrpc": JSON_RPC_VERSION, "id": request_id, "result": result}),
-                        );
-                    },
-                );
+                ));
             }));
             continue;
         }
@@ -70,42 +77,36 @@ pub fn serve_launch_agent(runs_folder: &Path) {
     }
 }
 
+fn failed(why_not: String) -> Value {
+    json!({"content": [{"type": "text", "text": why_not}], "isError": true})
+}
+
 fn answer_a_launch(
     runs_folder: &Path,
+    tool: &LaunchTool,
     arguments: &Value,
     permission_mode_of_the_session: Option<&str>,
-    replied_with: impl FnOnce(Value),
-) {
-    let failed =
-        |why_not: String| json!({"content": [{"type": "text", "text": why_not}], "isError": true});
-    let said = |texts: [Option<String>; 2]| {
-        let content = texts
-            .into_iter()
-            .flatten()
-            .map(|text| json!({"type": "text", "text": text}))
-            .collect::<Vec<_>>();
-        json!({"content": content, "isError": false})
+) -> Value {
+    let launched = match launch(runs_folder, tool, arguments, permission_mode_of_the_session) {
+        Ok(launched) => launched,
+        Err(why_not) => return failed(why_not),
     };
-    let agent_at_work =
-        match agent_set_to_work(runs_folder, arguments, permission_mode_of_the_session) {
-            Ok(agent_at_work) => agent_at_work,
-            Err(why_not) => return replied_with(failed(why_not)),
-        };
-    let agent_id = agent_at_work.agent_id.clone();
-    let how_to_send_it_another_message = agent_at_work.takes_more_messages().then(|| {
-        format!("To send this agent another message once its report is in, call {TOOL_NAME} again with {INPUT_THAT_NAMES_AN_EARLIER_AGENT} set to {agent_id}.")
-    });
+    let agent_id = launched.agent_id;
     let squire = std::env::current_exe()
         .map(|squire| squire.display().to_string())
         .unwrap_or_else(|_| SERVER_NAME.to_owned());
-    replied_with(said([
-        Some(format!(
-            "The agent {agent_id} is at work, and this call did not wait for it to end. To get its report, run this command with the Bash tool and run_in_background set to true. It returns when the agent ends and prints the report: '{squire}' report {agent_id} --runs '{}'",
-            runs_folder.display()
-        )),
-        how_to_send_it_another_message,
-    ]));
-    let _ = agent_at_work.report_when_it_ends();
+    let how_to_get_its_report = format!(
+        "The agent {agent_id} is at work, and this call did not wait for it to end. To get its report, run this command with the Bash tool and run_in_background set to true. It returns when the agent ends and prints the report: '{squire}' report {agent_id} --runs '{}'",
+        runs_folder.display()
+    );
+    let how_to_send_it_another_message = tool.takes_more_messages().then(|| {
+        format!("To send this agent another message once its report is in, call {} again with {INPUT_THAT_NAMES_AN_EARLIER_AGENT} set to {agent_id}.", tool.name)
+    });
+    let content = std::iter::once(how_to_get_its_report)
+        .chain(how_to_send_it_another_message)
+        .map(|text| json!({"type": "text", "text": text}))
+        .collect::<Vec<_>>();
+    json!({"content": content, "isError": false})
 }
 
 fn write_reply(standard_output: &Mutex<std::io::Stdout>, reply: &Value) {
@@ -115,18 +116,37 @@ fn write_reply(standard_output: &Mutex<std::io::Stdout>, reply: &Value) {
     let _ = writeln!(standard_output, "{reply}").and_then(|()| standard_output.flush());
 }
 
-fn what_the_tool_is_for() -> String {
-    format!(
-        "Launch an agent. Use it for every agent you launch, with the kind that fits the job, including where instructions name an Explore or general-purpose agent. Every call returns as soon as the agent is at work, with its id and the command that returns its report when it ends. {} Agents that do not depend on each other can be launched in the same turn and run at the same time.",
-        what_each_kind_does()
-    )
+fn what_the_tools_are_for() -> String {
+    LAUNCH_TOOLS
+        .iter()
+        .map(|tool| format!("{}: {}", tool.name, tool.what_it_is_for()))
+        .collect::<Vec<_>>()
+        .join("\n\n")
+}
+
+fn description_of(tool: &LaunchTool) -> Value {
+    let mut properties = json!({
+        "description": {"type": "string", "description": "A short (3-5 word) description of the task"},
+        "prompt": {"type": "string", "description": "The task for the agent to perform"},
+        "subagent_type": {"type": "string", "enum": tool.kind_names(), "description": "The kind of agent to launch"},
+        INPUT_THAT_SETS_THE_TIME_LIMIT: {"type": "integer", "minimum": 1, "description": format!("Minutes after which the agent is stopped, {} when left out", tool.default_time_limit_minutes())},
+    });
+    if tool.takes_more_messages() {
+        properties[INPUT_THAT_NAMES_AN_EARLIER_AGENT] = json!({"type": "string", "description": "The id an earlier launch returned. The prompt then goes to that agent as its next message and no new agent is launched"});
+    }
+    json!({
+        "name": tool.name,
+        "description": tool.what_it_is_for(),
+        "annotations": {"readOnlyHint": tool.reads_only()},
+        "inputSchema": {
+            "type": "object",
+            "properties": properties,
+            "required": ["description", "prompt", "subagent_type"]
+        }
+    })
 }
 
 fn answer_to(method: &str, parameters: &Value) -> Option<Value> {
-    let kinds = KINDS_SQUIRE_LAUNCHES
-        .iter()
-        .map(|kind| kind.asked_for_as)
-        .collect::<Vec<_>>();
     match method {
         "initialize" => Some(json!({
             "protocolVersion": parameters
@@ -135,24 +155,12 @@ fn answer_to(method: &str, parameters: &Value) -> Option<Value> {
                 .unwrap_or(PROTOCOL_VERSION_WHEN_THE_CLIENT_NAMES_NONE),
             "capabilities": {"tools": {}},
             "serverInfo": {"name": SERVER_NAME, "version": env!("CARGO_PKG_VERSION")},
-            "instructions": what_the_tool_is_for(),
+            "instructions": what_the_tools_are_for(),
         })),
         "ping" => Some(json!({})),
-        "tools/list" => Some(json!({"tools": [{
-            "name": TOOL_NAME,
-            "description": what_the_tool_is_for(),
-            "annotations": {"readOnlyHint": true},
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "description": {"type": "string", "description": "A short (3-5 word) description of the task"},
-                    "prompt": {"type": "string", "description": "The task for the agent to perform"},
-                    "subagent_type": {"type": "string", "enum": kinds, "description": "The kind of agent to launch"},
-                    INPUT_THAT_NAMES_AN_EARLIER_AGENT: {"type": "string", "description": "The id an earlier launch returned. The prompt then goes to that agent as its next message and no new agent is launched"}
-                },
-                "required": ["description", "prompt", "subagent_type"]
-            }
-        }]})),
+        "tools/list" => Some(json!({
+            "tools": LAUNCH_TOOLS.iter().map(|tool| description_of(tool)).collect::<Vec<_>>()
+        })),
         _ => None,
     }
 }
