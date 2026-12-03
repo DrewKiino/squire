@@ -25,14 +25,15 @@ A settings file that cannot be read as JSON refuses the launch.
 
 squire adds one instruction to the prompt an agent starts with: make every independent tool call in the same turn, all the searches together and then all the reads together.
 
-An agent that only reads starts with no memory and is stopped if it is still running after an hour. Its launch returns its report.
+Every launch returns as soon as the agent is at work, with the agent's id and the command that returns its report: `squire report AGENT_ID`. That command waits until the agent ends and prints the report, so a session runs it in the background and is told when the agent ends.
 
-A `builder` or `spiker` differs in five ways:
+An agent that only reads starts with no memory and is stopped if it is still running after an hour.
+
+A `builder` or `spiker` differs in four ways:
 
 - It holds the memory index of the folder it runs in, which `claude` loads by itself.
 - It runs the `PreToolUse` and `PostToolUse` hooks of `~/.claude/settings.json` and of the folder's `.claude/settings.json` and `.claude/settings.local.json`.
 - It is never stopped by squire.
-- Its launch returns as soon as it is at work, with the agent's id and the command that returns its report: `squire report AGENT_ID`. That command waits until the agent ends and prints the report, so a session runs it in the background and is told when the agent ends.
 - It can be sent more messages. A later call with the agent's id as `continue_agent`, the same `subagent_type` and a `prompt` sends the same agent that prompt, with everything it read and did still in view. One agent works on one message at a time: a second message sent before the first has ended is refused.
 
 A `builder` or `spiker` has no MCP tools, no skills, no web tools and no agents of its own. A job that needs one of those stays with the session.

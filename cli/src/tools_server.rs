@@ -95,24 +95,17 @@ fn answer_a_launch(
     let how_to_send_it_another_message = agent_at_work.takes_more_messages().then(|| {
         format!("To send this agent another message once its report is in, call {TOOL_NAME} again with {INPUT_THAT_NAMES_AN_EARLIER_AGENT} set to {agent_id}.")
     });
-    if agent_at_work.the_call_returns_before_it_ends() {
-        let squire = std::env::current_exe()
-            .map(|squire| squire.display().to_string())
-            .unwrap_or_else(|_| SERVER_NAME.to_owned());
-        replied_with(said([
-            Some(format!(
-                "The agent {agent_id} is at work, and this call did not wait for it to end. To get its report, run this command with the Bash tool and run_in_background set to true. It returns when the agent ends and prints the report: '{squire}' report {agent_id} --runs '{}'",
-                runs_folder.display()
-            )),
-            how_to_send_it_another_message,
-        ]));
-        let _ = agent_at_work.report_when_it_ends();
-        return;
-    }
-    replied_with(match agent_at_work.report_when_it_ends() {
-        Ok(report) => said([Some(report), how_to_send_it_another_message]),
-        Err(why_not) => failed(why_not),
-    });
+    let squire = std::env::current_exe()
+        .map(|squire| squire.display().to_string())
+        .unwrap_or_else(|_| SERVER_NAME.to_owned());
+    replied_with(said([
+        Some(format!(
+            "The agent {agent_id} is at work, and this call did not wait for it to end. To get its report, run this command with the Bash tool and run_in_background set to true. It returns when the agent ends and prints the report: '{squire}' report {agent_id} --runs '{}'",
+            runs_folder.display()
+        )),
+        how_to_send_it_another_message,
+    ]));
+    let _ = agent_at_work.report_when_it_ends();
 }
 
 fn write_reply(standard_output: &Mutex<std::io::Stdout>, reply: &Value) {
@@ -124,7 +117,7 @@ fn write_reply(standard_output: &Mutex<std::io::Stdout>, reply: &Value) {
 
 fn what_the_tool_is_for() -> String {
     format!(
-        "Launch an agent. Use it for every agent you launch, with the kind that fits the job, including where instructions name an Explore or general-purpose agent. The call returns the agent's final report unless the kind says otherwise. {} Agents that do not depend on each other can be launched in the same turn and run at the same time.",
+        "Launch an agent. Use it for every agent you launch, with the kind that fits the job, including where instructions name an Explore or general-purpose agent. Every call returns as soon as the agent is at work, with its id and the command that returns its report when it ends. {} Agents that do not depend on each other can be launched in the same turn and run at the same time.",
         what_each_kind_does()
     )
 }

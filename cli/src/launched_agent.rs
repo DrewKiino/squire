@@ -20,7 +20,6 @@ pub struct Kind {
     runs_the_tool_hooks_of_a_session: bool,
     takes_more_messages: bool,
     stopped_when_still_running_after: Option<Duration>,
-    the_call_returns: TheCallReturns,
 }
 
 enum Instructions {
@@ -29,15 +28,9 @@ enum Instructions {
     OfAPlainClaudeRun,
 }
 
-#[derive(PartialEq)]
-enum TheCallReturns {
-    TheReportOnceTheAgentEnds,
-    AsSoonAsTheAgentIsAtWork,
-}
-
 macro_rules! how_an_agent_that_changes_files_is_run {
     () => {
-        ", with Bash, Read, Edit, Write, Grep and Glob and nothing else: no MCP tools, no skills, no web and no agents of its own. The call returns as soon as the agent is at work, with its id and the command that returns its report when it ends. A later call that passes that id as continue_agent sends the same agent another message with everything it read and did still in view"
+        ", with Bash, Read, Edit, Write, Grep and Glob and nothing else: no MCP tools, no skills, no web and no agents of its own. A later call that passes that id as continue_agent sends the same agent another message with everything it read and did still in view"
     };
 }
 
@@ -53,7 +46,6 @@ const fn agent_that_only_reads(asked_for_as: &'static str, what_it_does: &'stati
         runs_the_tool_hooks_of_a_session: false,
         takes_more_messages: false,
         stopped_when_still_running_after: LONGEST_RUN_OF_AN_AGENT_THAT_ONLY_READS,
-        the_call_returns: TheCallReturns::TheReportOnceTheAgentEnds,
     }
 }
 
@@ -67,7 +59,6 @@ const fn agent_that_changes_files(asked_for_as: &'static str, what_it_does: &'st
         runs_the_tool_hooks_of_a_session: true,
         takes_more_messages: true,
         stopped_when_still_running_after: None,
-        the_call_returns: TheCallReturns::AsSoonAsTheAgentIsAtWork,
     }
 }
 
@@ -87,7 +78,6 @@ pub const KINDS_SQUIRE_LAUNCHES: [Kind; 6] = [
         runs_the_tool_hooks_of_a_session: false,
         takes_more_messages: false,
         stopped_when_still_running_after: LONGEST_RUN_OF_AN_AGENT_THAT_ONLY_READS,
-        the_call_returns: TheCallReturns::TheReportOnceTheAgentEnds,
     },
     Kind {
         asked_for_as: "reviewer",
@@ -100,7 +90,6 @@ pub const KINDS_SQUIRE_LAUNCHES: [Kind; 6] = [
         runs_the_tool_hooks_of_a_session: false,
         takes_more_messages: false,
         stopped_when_still_running_after: LONGEST_RUN_OF_AN_AGENT_THAT_ONLY_READS,
-        the_call_returns: TheCallReturns::TheReportOnceTheAgentEnds,
     },
     agent_that_only_reads(
         "simplifier",
@@ -311,10 +300,6 @@ pub fn agent_set_to_work(
 }
 
 impl AgentAtWork {
-    pub fn the_call_returns_before_it_ends(&self) -> bool {
-        self.kind.the_call_returns == TheCallReturns::AsSoonAsTheAgentIsAtWork
-    }
-
     pub fn takes_more_messages(&self) -> bool {
         self.kind.takes_more_messages
     }
@@ -328,10 +313,13 @@ impl AgentAtWork {
                 if self.started.elapsed() > longest_run {
                     let _ = self.agent.kill();
                     let _ = self.agent.wait();
-                    return Err(format!(
-                        "the agent was stopped after {} seconds",
-                        longest_run.as_secs()
-                    ));
+                    let why_it_stopped =
+                        format!("the agent was stopped after {} seconds", longest_run.as_secs());
+                    let _ = fs::write(
+                        self.folder_of_its_record.join(WHAT_CLAUDE_PRINTED_FILE),
+                        json!({"is_error": true, "result": why_it_stopped}).to_string(),
+                    );
+                    return Err(why_it_stopped);
                 }
             }
             thread::sleep(TIME_BETWEEN_LOOKS_AT_AN_AGENT);

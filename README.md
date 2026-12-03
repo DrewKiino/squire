@@ -61,7 +61,7 @@ Ask Claude Code for agents the way you already do. When it reaches for its built
 | `builder` | writes code, runs builds and commits |
 | `spiker` | builds something throwaway to answer one question |
 
-Readers return their report when they finish. A builder or spiker returns as soon as it starts, can be sent more messages, and `squire report AGENT_ID` prints its report when it ends.
+Every launch returns as soon as the agent starts, and `squire report AGENT_ID` prints its report when it ends. A builder or spiker can be sent more messages.
 
 ## More
 
