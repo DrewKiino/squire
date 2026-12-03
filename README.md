@@ -8,6 +8,18 @@ Squire is how Claude Code launches its agents when you want them lean. Each agen
 
 Every agent launched on one machine from Nov 4 to Dec 2, one dot each, at the tokens it spent. Each gridline is ten times the one below. The white tick marks each day's middle agent, and the boxes group the agents of the eight sessions that spent the most. Agents launched through squire start on Dec 1, the last two days.
 
+Six recorded jobs, each run again word for word: once as an agent launched inside a session, once launched through squire. Each cell is the average of two or three runs, except the in-session readers, which ran once.
+
+| Job | Inside a session | Through squire | Fewer tokens |
+|---|---|---|---|
+| Reader: work out how a style and layout call behaves | 10.6M | 1.5M | 86% |
+| Reader: check a planner's list and checks | 9.7M | 2.1M | 78% |
+| Reviewer: one commit of 13 files | 3.9M | 1.3M | 65% |
+| Reviewer: a range of four commits | 5.2M | 1.8M | 65% |
+| Builder: one step of a plan | 7.0M | 1.7M | 75% |
+| Builder: three steps across four files | 10.4M | 4.7M | 55% |
+| **All six** | **46.7M** | **13.0M** | **72%** |
+
 The work held up:
 
 - **Builders:** all 18 results built and linted clean, and graders who didn't know which builder wrote each one judged them as complete as the in-session ones.
