@@ -2,5 +2,5 @@
   "name": "squire",
   "displayName": "squire",
   "version": "0.1.0",
-  "description": "Gives a session launch_agent, which starts explorer, challenger, reviewer, simplifier, builder and spiker agents as lean separate runs and records what each one cost."
+  "description": "Gives a session launch_reader, which starts explorer, challenger, reviewer and simplifier agents, and launch_writer, which starts builder and spiker agents, as lean separate runs."
 }

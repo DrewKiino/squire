@@ -73,6 +73,16 @@ make build    # target/release/squire
 
 squire uses reeve as a library, taken from reeve's repository at the commit `cli/Cargo.toml` names.
 
+`make plugin` puts the build at `plugin/bin/squire-local`, which the plugin's `bin/squire` runs in place of a download.
+
+## Release
+
+```
+make release VERSION=0.2.0
+```
+
+It sets the version in `plugin.json` and `cli/Cargo.toml`, commits, and pushes the tag `v0.2.0`. GitHub then builds squire for Apple silicon and Intel Macs and publishes them as that release. Master is pushed only once the release is out, so Claude Code never offers users a version they can't download. The plugin's `bin/squire` downloads the build matching its own version the first time it runs.
+
 ## Use
 
 ```

@@ -1,0 +1,39 @@
+#!/bin/sh
+set -eu
+
+bin_folder=$(cd "$(dirname "$0")" && pwd)
+
+if [ -x "$bin_folder/squire-local" ]; then
+  exec "$bin_folder/squire-local" "$@"
+fi
+
+version=$(sed -n 's/.*"version": *"\([^"]*\)".*/\1/p' "$bin_folder/../.claude-plugin/plugin.json")
+
+case "$(uname -s) $(uname -m)" in
+  "Darwin arm64") target=aarch64-apple-darwin ;;
+  "Darwin x86_64") target=x86_64-apple-darwin ;;
+  *)
+    echo "squire has no download for $(uname -s) $(uname -m). Build it from https://github.com/DrewKiino/squire with make install." >&2
+    exit 1
+    ;;
+esac
+
+program="$bin_folder/squire-$version"
+
+if [ ! -x "$program" ]; then
+  release="https://github.com/DrewKiino/squire/releases/download/v$version"
+  staging=$(mktemp -d "$bin_folder/download.XXXXXX")
+  if curl -fsSL "$release/squire-$target" -o "$staging/squire" \
+    && curl -fsSL "$release/squire-$target.sha256" -o "$staging/squire.sha256" \
+    && [ "$(shasum -a 256 "$staging/squire" | cut -d ' ' -f 1)" = "$(cut -d ' ' -f 1 "$staging/squire.sha256")" ]; then
+    chmod +x "$staging/squire"
+    mv "$staging/squire" "$program"
+  fi
+  rm -rf "$staging"
+  if [ ! -x "$program" ]; then
+    echo "squire couldn't download version $version from $release. Check your connection and start a new session." >&2
+    exit 1
+  fi
+fi
+
+exec "$program" "$@"

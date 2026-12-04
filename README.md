@@ -32,13 +32,15 @@ Every number comes from [reeve](https://github.com/DrewKiino/reeve), which read 
 
 ## Install
 
-You need:
+On a Mac with [Claude Code](https://claude.com/claude-code):
 
-- [Claude Code](https://claude.com/claude-code)
-- [Rust](https://rustup.rs), which fetches the right version by itself
-- `git` and `make`, which a Mac has once you run `xcode-select --install`
+```
+claude plugin install squire --marketplace DrewKiino/squire
+```
 
-Then:
+Then turn on updates once: in Claude Code, run `/plugin`, open **Marketplaces**, pick **squire** and turn on auto-update. Claude Code then installs each new release of squire by itself. Start a new session afterwards; the first one downloads squire for your Mac.
+
+To build squire yourself instead, you need [Rust](https://rustup.rs), plus `git` and `make`, which a Mac has once you run `xcode-select --install`:
 
 ```
 git clone https://github.com/DrewKiino/squire
@@ -46,9 +48,7 @@ cd squire
 make install
 ```
 
-`make install` builds squire and adds it to Claude Code. If something is missing it says what, and how to get it. Start a new Claude Code session afterwards. To update, run `git pull` and `make install` again.
-
-Squire has to be built on your machine, so adding it straight from GitHub with `claude plugin marketplace add` won't work.
+To update a build of your own, run `git pull` and `make install` again.
 
 Agents run on the model and effort your Claude Code settings choose, unless the call sets `model` or `effort`.
 
