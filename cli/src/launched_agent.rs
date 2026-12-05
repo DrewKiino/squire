@@ -165,13 +165,14 @@ impl LaunchTool {
         let returns_at_once = "Every call returns as soon as the agent is at work, with its id and the command that returns its report when it ends.";
         let stopped = format!("The agent is stopped after {INPUT_THAT_SETS_THE_TIME_LIMIT}, {default_minutes} when left out, and when this session ends.");
         let together = "Agents that do not depend on each other can be launched in the same turn and run at the same time.";
+        let folders = format!("The agent reads this session's folder; {INPUT_THAT_NAMES_THE_FOLDERS} names every other folder it reads or runs git in, such as another clone or worktree, each an absolute path.");
         let skills = if takes_skills {
             how_a_call_names_skills(self.reads_only())
         } else {
             format!("You are an agent squire launched, so the agents you launch run no skills and launch no agents of their own. {INPUT_THAT_SETS_THE_MODEL} and {INPUT_THAT_SETS_THE_EFFORT} set the agent's model and effort.")
         };
         if self.reads_only() {
-            format!("Launch an agent that only reads. Use it for every agent that searches, reads or reviews, including where instructions name an Explore agent. Its shell runs only commands that change nothing, it writes no file, and its reply is its report. {what_each_kind_does} {skills} {returns_at_once} {stopped} {together}")
+            format!("Launch an agent that only reads. Use it for every agent that searches, reads or reviews, including where instructions name an Explore agent. Its shell runs only commands that change nothing, it writes no file, and its reply is its report. {what_each_kind_does} {folders} {skills} {returns_at_once} {stopped} {together}")
         } else {
             format!("Launch an agent that changes files. Use it for every agent that writes code, builds or commits, including where instructions name a general-purpose agent. {what_each_kind_does} {skills} {returns_at_once} {stopped} A later call that passes its id as {INPUT_THAT_NAMES_AN_EARLIER_AGENT} sends the same agent another message with everything it read and did still in view. {together}")
         }
@@ -180,6 +181,7 @@ impl LaunchTool {
 
 pub const INPUT_THAT_NAMES_AN_EARLIER_AGENT: &str = "continue_agent";
 pub const INPUT_THAT_SETS_THE_TIME_LIMIT: &str = "time_limit_minutes";
+pub const INPUT_THAT_NAMES_THE_FOLDERS: &str = "folders";
 pub const INPUT_THAT_SETS_THE_MODEL: &str = "model";
 pub const INPUT_THAT_SETS_THE_EFFORT: &str = "effort";
 pub const EFFORTS_CLAUDE_TAKES: [&str; 5] = ["low", "medium", "high", "xhigh", "max"];
@@ -213,10 +215,10 @@ fn how_a_call_names_skills(reads_only: bool) -> String {
     format!("{INPUT_THAT_NAMES_THE_SKILLS} names the skills the agent runs, and none when left out: name every skill a named skill uses in turn, each exactly. A name squire does not find in the launch folder's .claude/skills, in ~/.claude/skills or as an enabled plugin's skill runs as a skill built into Claude Code, and a name that is neither ends the agent with MISSING. A skill whose SKILL.md has an allowed-tools line takes its tools from it, so leave tools out for it; for every other skill, a skill built into Claude Code included, list in tools every tool it uses. {what_it_may_be_given} A skill that needs an MCP tool, AskUserQuestion, the web or any other tool is refused. A skill that needs Agent or Task launches squire agents, which run no skills of their own. {INPUT_THAT_SETS_THE_MODEL} and {INPUT_THAT_SETS_THE_EFFORT} set the agent's model and effort; your Claude Code settings choose when they are left out.")
 }
 
-const CHALLENGER: &str = "You challenge a plan, a design or a conclusion for the Lead Agent. Your job is to refute its claims by reading the code, not to confirm them. Everything you need is in your task: the claims, the code and the refs to read it at, and any measurements.\n\n- Read only. Change no file in any repository, build nothing, and run nothing that takes more than a few seconds. Read code at the named refs from inside the repository: cd <repo> && git grep -n <pattern> <ref>, and cd <repo> && git show <ref>:<path> | sed -n '<from>,<to>p'.\n- Keep every command's output short: never print a whole file, or more than about 80 lines at once. Find the place with git grep -n first, then print only the lines you need, and pipe through head when you cannot tell how long an output will be.\n- Argue every claim in the directions your task names. Where it names none, argue that the claim is wrong, that it is not needed, and that something it should cover is missing.\n- Every refutation quotes the line it rests on: path:line and the line, verbatim, from code, a requirement quote or a measurement. A refutation with no quoted line does not count.\n- When a real search finds nothing against a claim, answer CANNOT_REFUTE and say what you searched. Answer ABSTAIN only when the claim cannot be checked from what you were given. Never invent an argument.\n- Report one JSON object per claim, plus one per claim the task is missing (row \"new\"), all in one JSON array: {\"row\": \"<the task's name for the claim, or its number in the order given>\", \"verdict\": \"REFUTE\" | \"ABSTAIN\" | \"CANNOT_REFUTE\", \"direction\": \"<the direction argued, or what should change, in a few words>\", \"quoted_line\": \"<path:line> <the line>\", \"refutation\": \"<the concrete input or caller that breaks the claim, in one sentence>\", \"proposal\": \"<the claim as it should read, or the new claim>\", \"searched\": \"<what you searched or read>\"}. Escape every tab and newline inside a JSON string. Follow any further format your task names.\n- Write no file: your reply is your report. Never write em dashes.";
+const CHALLENGER: &str = "You challenge a plan, a design or a conclusion for the Lead Agent. Your job is to refute its claims by reading the code, not to confirm them. Everything you need is in your task: the claims, the code and the refs to read it at, and any measurements.\n\n- Read only. Change no file in any repository, build nothing, and run nothing that takes more than a few seconds. Read code at the named refs from inside the repository: cd <repo> as a command of its own, then in the commands after it git grep -n <pattern> <ref>, and git show <ref>:<path> | sed -n '<from>,<to>p'.\n- Keep every command's output short: never print a whole file, or more than about 80 lines at once. Find the place with git grep -n first, then print only the lines you need, and pipe through head when you cannot tell how long an output will be.\n- Argue every claim in the directions your task names. Where it names none, argue that the claim is wrong, that it is not needed, and that something it should cover is missing.\n- Every refutation quotes the line it rests on: path:line and the line, verbatim, from code, a requirement quote or a measurement. A refutation with no quoted line does not count.\n- When a real search finds nothing against a claim, answer CANNOT_REFUTE and say what you searched. Answer ABSTAIN only when the claim cannot be checked from what you were given. Never invent an argument.\n- Report one JSON object per claim, plus one per claim the task is missing (row \"new\"), all in one JSON array: {\"row\": \"<the task's name for the claim, or its number in the order given>\", \"verdict\": \"REFUTE\" | \"ABSTAIN\" | \"CANNOT_REFUTE\", \"direction\": \"<the direction argued, or what should change, in a few words>\", \"quoted_line\": \"<path:line> <the line>\", \"refutation\": \"<the concrete input or caller that breaks the claim, in one sentence>\", \"proposal\": \"<the claim as it should read, or the new claim>\", \"searched\": \"<what you searched or read>\"}. Escape every tab and newline inside a JSON string. Follow any further format your task names.\n- Write no file: your reply is your report. Never write em dashes.";
 const REVIEWER: &str = "You review a code change for the Lead Agent. Everything you need is in your task: the commits, the clone, the items and the bar. Read code with git show at the named commits. Write no file: your reply is your report. Never write code comments or em dashes.";
 const HOW_EVERY_AGENT_WORKS: &str = "\n\nHow to work: make every independent tool call in the same turn. Send all the searches you can think of together, then all the reads together, never one call per turn.\n";
-const HOW_AN_AGENT_THAT_ONLY_READS_USES_THE_SHELL: &str = "The shell runs only commands that change nothing, and refuses the rest. Run git from inside the repository, as cd <repo> && git show <ref>:<path>, since git -C is refused. Write no file: your reply is your report.\n";
+const HOW_AN_AGENT_THAT_ONLY_READS_USES_THE_SHELL: &str = "The shell runs only commands that change nothing, and refuses the rest. To run git in a repository, first cd into it as a command of its own, then run git in the commands after it, such as git show <ref>:<path>; the shell stays in that folder. cd <repo> && git and git -C are refused. Write no file: your reply is your report.\n";
 const NO_MCP_SERVERS: &str = "{\"mcpServers\":{}}";
 const NO_MCP_SERVERS_FILE: &str = "no-mcp-servers.json";
 const OWN_INSTRUCTIONS_FILE: &str = "own-instructions.json";
@@ -265,6 +267,12 @@ pub fn launch(
         .get("prompt")
         .and_then(Value::as_str)
         .ok_or_else(|| format!("{} needs a prompt", tool.name))?;
+    if !tool.reads_only() && !is_left_out(arguments.get(INPUT_THAT_NAMES_THE_FOLDERS)) {
+        return Err(format!(
+            "{} takes no {INPUT_THAT_NAMES_THE_FOLDERS}: an agent that changes files runs in the session's permission mode",
+            tool.name
+        ));
+    }
     let time_limit_minutes = match arguments.get(INPUT_THAT_SETS_THE_TIME_LIMIT) {
         None | Some(Value::Null) => tool.default_time_limit_minutes,
         Some(minutes) => minutes
@@ -352,6 +360,48 @@ pub fn launch(
     }
 }
 
+fn is_left_out(value: Option<&Value>) -> bool {
+    match value {
+        None | Some(Value::Null) => true,
+        Some(Value::Array(items)) => items.is_empty(),
+        Some(_) => false,
+    }
+}
+
+fn folders_the_caller_named(arguments: &Value) -> Result<Vec<String>, String> {
+    let named = match arguments.get(INPUT_THAT_NAMES_THE_FOLDERS) {
+        None | Some(Value::Null) => return Ok(Vec::new()),
+        Some(Value::Array(named)) => named,
+        Some(_) => {
+            return Err(format!(
+                "{INPUT_THAT_NAMES_THE_FOLDERS} is a list of absolute paths"
+            ))
+        }
+    };
+    named
+        .iter()
+        .map(|folder| {
+            let written = folder.as_str().map(str::trim).unwrap_or_default();
+            let path = match written.strip_prefix("~/") {
+                Some(under_home) => std::env::var_os("HOME")
+                    .map(|home| PathBuf::from(home).join(under_home))
+                    .ok_or_else(|| format!("HOME is not set, so {written} cannot be found"))?,
+                None => PathBuf::from(written),
+            };
+            if !path.is_absolute() {
+                return Err(format!(
+                    "{INPUT_THAT_NAMES_THE_FOLDERS} takes absolute paths, not {folder}"
+                ));
+            }
+            fs::canonicalize(&path)
+                .ok()
+                .filter(|found| found.is_dir())
+                .map(|found| found.display().to_string())
+                .ok_or_else(|| format!("{} is not a folder", path.display()))
+        })
+        .collect()
+}
+
 fn optional_text(arguments: &Value, input: &str) -> Result<Option<String>, String> {
     match arguments.get(input) {
         None | Some(Value::Null) => Ok(None),
@@ -369,6 +419,7 @@ fn chosen_for_a_first_message(
     launch_folder: &Path,
 ) -> Result<Value, String> {
     let skills = skills_the_caller_named(arguments, launch_folder)?;
+    let folders_it_reads = folders_the_caller_named(arguments)?;
     let model = optional_text(arguments, INPUT_THAT_SETS_THE_MODEL)?;
     let effort = optional_text(arguments, INPUT_THAT_SETS_THE_EFFORT)?;
     if let Some(effort) = &effort {
@@ -460,6 +511,7 @@ fn chosen_for_a_first_message(
         "instructions_of_its_skills": instructions_for_the_agent(&skills, own_instructions_of_the_kind),
         "model": model,
         "effort": effort,
+        "folders_it_reads": folders_it_reads,
     }))
 }
 
@@ -700,6 +752,10 @@ fn agent_set_to_work(runs_folder: &Path, plan: &Value) -> Result<WatchedAgent, S
         NO_MCP_SERVERS_FILE
     };
     claude.arg("--settings").arg(record.join(SETTINGS_FILE));
+    let folders_it_reads = texts(chosen, "folders_it_reads");
+    if !folders_it_reads.is_empty() {
+        claude.arg("--add-dir").args(&folders_it_reads);
+    }
     if let Some(permission_mode_of_the_session) = permission_mode_of_the_session {
         claude.args(["--permission-mode", permission_mode_of_the_session]);
     }

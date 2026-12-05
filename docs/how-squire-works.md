@@ -29,7 +29,7 @@ squire adds one instruction to the prompt an agent starts with: make every indep
 
 Every launch returns as soon as the agent is at work, with the agent's id and the command that returns its report: `squire report AGENT_ID`. That command waits until the agent ends and prints the report, so a session runs it in the background and is told when the agent ends.
 
-An agent launched with `launch_reader` starts with no memory, writes no file, and its reply is its report. Its Bash runs only the commands `claude` itself counts as changing nothing, such as `git show`, `git grep`, `grep`, `rg`, `ls` and `sed -n`, and refuses the rest, `git -C` included; squire tells it to run git from inside the repository. It always runs in `claude`'s default permission mode, whatever mode the session is in.
+An agent launched with `launch_reader` starts with no memory, writes no file, and its reply is its report. Its Bash runs only the commands `claude` itself counts as changing nothing, such as `git show`, `git grep`, `grep`, `rg`, `ls` and `sed -n`, and refuses the rest, `git -C` and `cd <repo> && git` included; squire tells it to `cd` into the repository as a command of its own and run git in the commands after it. It always runs in `claude`'s default permission mode, whatever mode the session is in, so it reads only the folder it was launched from and the folders the call names in `folders`: absolute paths, such as another clone or worktree, which squire passes to `claude` with `--add-dir`. A folder that does not exist refuses the launch.
 
 A `builder` or `spiker` differs in four ways:
 
@@ -130,7 +130,7 @@ Each launch gets a folder under `~/.squire/runs`, or under `--runs`, named by th
 
 | File | Holds |
 |---|---|
-| `asked.json` | the call's inputs, the folder it was launched from and its time limit, and what squire chose for it: tools, skills, model and effort |
+| `asked.json` | the call's inputs, the folder it was launched from and its time limit, and what squire chose for it: tools, skills, model, effort and the folders it reads |
 | `result.json` | what `claude` printed: the report and the harness's own figures, or why squire stopped the agent |
 | `cost.json` | the seconds the run took, why squire stopped it if it did, and the agent's cost so far at list prices |
 | `stderr.txt` | what `claude` wrote to standard error |

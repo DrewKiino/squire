@@ -7,8 +7,8 @@ use serde_json::{json, Value};
 
 use crate::launched_agent::{
     launch, LaunchTool, EFFORTS_CLAUDE_TAKES, INPUT_THAT_NAMES_AN_EARLIER_AGENT,
-    INPUT_THAT_SETS_THE_EFFORT, INPUT_THAT_SETS_THE_MODEL, INPUT_THAT_SETS_THE_TIME_LIMIT,
-    LAUNCH_TOOLS,
+    INPUT_THAT_NAMES_THE_FOLDERS, INPUT_THAT_SETS_THE_EFFORT, INPUT_THAT_SETS_THE_MODEL,
+    INPUT_THAT_SETS_THE_TIME_LIMIT, LAUNCH_TOOLS,
 };
 use crate::named_skills::INPUT_THAT_NAMES_THE_SKILLS;
 use crate::permission_mode_handover::permission_mode_handed_over_for_this_call;
@@ -172,6 +172,9 @@ fn description_of(tool: &LaunchTool, who: &WhoTheToolsServe) -> Value {
     });
     if !who.inside_an_agent_squire_launched {
         properties[INPUT_THAT_NAMES_THE_SKILLS] = json!({"type": "array", "description": "Skills the agent runs; none when left out. The tool's description says how to name them", "items": {"type": "object", "properties": {"name": {"type": "string", "description": "The skill's name, such as commit, code-review or plugin:skill"}, "tools": {"type": "array", "items": {"type": "string"}, "description": "Every tool the skill uses, only for a skill whose SKILL.md has no allowed-tools line"}}, "required": ["name"]}});
+    }
+    if tool.reads_only() {
+        properties[INPUT_THAT_NAMES_THE_FOLDERS] = json!({"type": "array", "items": {"type": "string"}, "description": "Absolute paths of the folders outside this session's folder the agent reads or runs git in, such as another clone or worktree"});
     }
     if tool.takes_more_messages() {
         properties[INPUT_THAT_NAMES_AN_EARLIER_AGENT] = json!({"type": "string", "description": "The id an earlier launch returned. The prompt then goes to that agent as its next message and no new agent is launched"});
