@@ -2,11 +2,12 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use reeve::accounts::Accounts;
-use reeve::default_places::{store_path_when_none_is_named, transcripts_folder_when_none_is_named};
+use reeve::default_places::transcripts_folder_when_none_is_named;
 use reeve::parse_run::read_new_transcript_lines;
 use reeve::store::Store;
 
 const FILE_LOCKED_WHILE_A_RUN_IS_READ_INTO_THE_STORE: &str = "reading-a-run-into-reeve.lock";
+const SQUIRES_OWN_REEVE_STORE_BESIDE_THE_RUNS_FOLDER: &str = "reeve.sqlite";
 
 pub fn list_price_usd_of_a_finished_run(
     runs_folder: &Path,
@@ -21,7 +22,10 @@ pub fn list_price_usd_of_a_finished_run(
                 )
             })?;
     let transcript = transcript_of(session_id, &transcripts_folder_when_none_is_named()?)?;
-    let store_path = store_path_when_none_is_named()?;
+    let store_path = runs_folder
+        .parent()
+        .map(|squire_folder| squire_folder.join(SQUIRES_OWN_REEVE_STORE_BESIDE_THE_RUNS_FOLDER))
+        .ok_or_else(|| format!("{} has no folder above it to keep squire's reeve store in", runs_folder.display()))?;
     {
         let opened = Store::open(&store_path)?;
         read_new_transcript_lines(&opened.store, &[transcript])?;

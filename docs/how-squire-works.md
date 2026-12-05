@@ -144,4 +144,4 @@ Each launch gets a folder under `~/.squire/runs`, or under `--runs`, named by th
 
 Each later message to an agent leaves the same files in a folder of its own inside the agent's folder: `message-2`, `message-3` and so on.
 
-The cost comes from reeve: squire has reeve read the run's transcript into reeve's store at `~/.reeve/reeve.sqlite` and asks it for the session's cost. When the cost cannot be read, `cost.json` says why.
+The cost comes from reeve: squire has its own pinned reeve read the run's transcript into squire's own store at `~/.squire/reeve.sqlite`, beside the runs folder, and asks it for the session's cost; it never opens the reeve command's store at `~/.reeve/reeve.sqlite`. When the cost cannot be read, `cost.json` says why.
