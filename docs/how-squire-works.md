@@ -27,7 +27,7 @@ A settings file that cannot be read as JSON refuses the launch.
 
 squire adds one instruction to the prompt an agent starts with: make every independent tool call in the same turn, all the searches together and then all the reads together.
 
-Every launch returns as soon as the agent is at work, with the agent's id and the command that returns its report: `squire report AGENT_ID`. That command waits until the agent ends and prints the report, so a session runs it in the background and is told when the agent ends.
+Every launch returns as soon as the agent is at work, with the agent's id, the command that returns its report, `squire report AGENT_ID`, and the command that stops it, `squire stop AGENT_ID`. That command waits until the agent ends and prints the report, so a session runs it in the background and is told when the agent ends.
 
 An agent launched with `launch_reader` starts with no memory, writes no file, and its reply is its report. Its Bash runs only the commands `claude` itself counts as changing nothing, such as `git show`, `git grep`, `grep`, `rg`, `ls` and `sed -n`, and refuses the rest, `git -C` and `cd <repo> && git` included; squire tells it to `cd` into the repository as a command of its own and run git in the commands after it. It always runs in `claude`'s default permission mode, whatever mode the session is in, so it reads only the folder it was launched from and the folders the call names in `folders`: absolute paths, such as another clone or worktree, which squire passes to `claude` with `--add-dir`. A folder that does not exist refuses the launch.
 
@@ -88,12 +88,15 @@ It sets the version in `plugin.json` and `cli/Cargo.toml`, commits, and pushes t
 ```
 squire tools [--runs FOLDER] [--inside-an-agent-squire-launched] [--reads-only]
 squire report AGENT_ID [--runs FOLDER]
+squire stop AGENT_ID [--runs FOLDER]
 squire hook --tools-start-with PREFIX [--inside-an-agent-squire-launched] [--built-in-skills SKILLS] [--skills-given-as-text SKILLS]
 ```
 
 `squire tools` serves `launch_reader` and `launch_writer` over MCP on standard input and output. squire passes `--inside-an-agent-squire-launched` to the server it gives an agent whose skills launch agents, and `--reads-only` as well for a reader, which then serves `launch_reader` alone. Each launch starts a `squire watch` process that stays with its agent: it applies the time limit, stops the agent when the server that launched it is gone, and records the result and the cost. It never needs the server again.
 
-`squire report` waits until the agent with that id ends, then prints its report. It fails when the agent reported an error or squire stopped waiting on it.
+`squire report` waits until the agent with that id ends, then prints its report. It fails when the agent reported an error or squire stopped it for its time limit or because its session ended. For an agent stopped with `squire stop` it prints that the agent was stopped, and succeeds.
+
+`squire stop` stops the agent with that id while it works on a message: its `squire watch` stops it with every process it started, its shells' process groups included, and records why. The command returns once the agent has ended, and says whether it was stopped or had already ended on its own. It fails when the agent is not at work.
 
 `squire hook` answers a session's `PreToolUse` hook, reading the tool call on standard input. In a session it refuses two calls and says why:
 
@@ -132,7 +135,7 @@ Each launch gets a folder under `~/.squire/runs`, or under `--runs`, named by th
 |---|---|
 | `asked.json` | the call's inputs, the folder it was launched from and its time limit, and what squire chose for it: tools, skills, model, effort and the folders it reads |
 | `result.json` | what `claude` printed: the report and the harness's own figures, or why squire stopped the agent |
-| `cost.json` | the seconds the run took, why squire stopped it if it did, and the agent's cost so far at list prices |
+| `cost.json` | the seconds the run took, why squire stopped it if it did, and what this message cost at list prices, earlier messages to the same agent left out |
 | `stderr.txt` | what `claude` wrote to standard error |
 | `no-mcp-servers.json` | the empty MCP configuration the agent started with |
 | `agents-mcp-server.json` | squire's own server, in place of `no-mcp-servers.json`, for an agent whose skills launch agents |
@@ -140,6 +143,7 @@ Each launch gets a folder under `~/.squire/runs`, or under `--runs`, named by th
 | `own-instructions.json` | the kind's instructions, for a kind not built into `claude` |
 | `settings.json` | the model, effort and permission rules the agent ran with, the hooks a `builder` or `spiker` ran with, and squire's own hook when the agent runs built-in skills or launches agents |
 | `at-work.lock` | nothing; squire holds a lock on it while the agent works, which is what `squire report` waits on |
+| `stop-asked` | nothing, and only once `squire stop` asked for the agent to be stopped |
 | `taking-a-message.lock` | nothing, and only in the agent's own folder; squire holds a lock on it while the agent works on a message, so a second message is refused, from any session |
 
 Each later message to an agent leaves the same files in a folder of its own inside the agent's folder: `message-2`, `message-3` and so on.

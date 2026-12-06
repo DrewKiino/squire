@@ -131,10 +131,15 @@ fn answer_a_launch(
         "The agent {agent_id} is at work, and this call did not wait for it to end. To get its report, run this command with the Bash tool and run_in_background set to true. It returns when the agent ends and prints the report: '{squire}' report {agent_id} --runs '{}'",
         runs_folder.display()
     );
+    let how_to_stop_it = format!(
+        "To stop it before it ends, with every process it started, run: '{squire}' stop {agent_id} --runs '{}'",
+        runs_folder.display()
+    );
     let how_to_send_it_another_message = tool.takes_more_messages().then(|| {
         format!("To send this agent another message once its report is in, call {} again with {INPUT_THAT_NAMES_AN_EARLIER_AGENT} set to {agent_id}.", tool.name)
     });
-    let content = std::iter::once(how_to_get_its_report)
+    let content = [how_to_get_its_report, how_to_stop_it]
+        .into_iter()
         .chain(how_to_send_it_another_message)
         .map(|text| json!({"type": "text", "text": text}))
         .collect::<Vec<_>>();

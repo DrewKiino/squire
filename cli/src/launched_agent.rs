@@ -162,7 +162,7 @@ impl LaunchTool {
             .collect::<Vec<_>>()
             .join(" ");
         let default_minutes = self.default_time_limit_minutes;
-        let returns_at_once = "Every call returns as soon as the agent is at work, with its id and the command that returns its report when it ends.";
+        let returns_at_once = "Every call returns as soon as the agent is at work, with its id, the command that returns its report when it ends, and the command that stops it.";
         let stopped = format!("The agent is stopped after {INPUT_THAT_SETS_THE_TIME_LIMIT}, {default_minutes} when left out, and when this session ends.");
         let together = "Agents that do not depend on each other can be launched in the same turn and run at the same time.";
         let folders = format!("The agent reads this session's folder; {INPUT_THAT_NAMES_THE_FOLDERS} names every other folder it reads or runs git in, such as another clone or worktree, each an absolute path.");
@@ -225,8 +225,11 @@ const OWN_INSTRUCTIONS_FILE: &str = "own-instructions.json";
 const SETTINGS_FILE: &str = "settings.json";
 const WHAT_WAS_ASKED_FILE: &str = "asked.json";
 const WHAT_CLAUDE_PRINTED_FILE: &str = "result.json";
+const COST_FILE: &str = "cost.json";
 const FILE_LOCKED_WHILE_THE_AGENT_WORKS: &str = "at-work.lock";
 const FILE_LOCKED_WHILE_THE_AGENT_TAKES_A_MESSAGE: &str = "taking-a-message.lock";
+const FILE_THAT_ASKS_THE_WATCHER_TO_STOP_THE_AGENT: &str = "stop-asked";
+const WHY_AN_AGENT_STOPPED_ON_REQUEST: &str = "the agent was stopped by squire stop";
 const LATER_MESSAGE_FOLDER_PREFIX: &str = "message-";
 const NUMBER_OF_THE_FIRST_LATER_MESSAGE: usize = 2;
 const TIME_BETWEEN_LOOKS_AT_AN_AGENT: Duration = Duration::from_millis(500);
@@ -540,6 +543,7 @@ struct WatchedAgent {
     started: Instant,
     time_limit: Duration,
     launched_by: u32,
+    list_price_usd_of_its_earlier_messages: Result<f64, String>,
     _taking_a_message: fs::File,
     _locked_until_the_agent_ends: fs::File,
 }
@@ -649,6 +653,15 @@ fn agent_set_to_work(runs_folder: &Path, plan: &Value) -> Result<WatchedAgent, S
         .map_err(|error| error.to_string())?;
     let errors_file =
         fs::File::create(record.join("stderr.txt")).map_err(|error| error.to_string())?;
+    let list_price_usd_of_its_earlier_messages = if is_later_message {
+        match list_price_usd_of_a_finished_run(runs_folder, agent_id) {
+            Ok(Some(list_price_usd)) => Ok(list_price_usd),
+            Ok(None) => Err("its earlier messages have no list price".to_owned()),
+            Err(why_not) => Err(why_not),
+        }
+    } else {
+        Ok(0.0)
+    };
     let mut claude = Command::new("claude");
     claude.arg("-p");
     if is_later_message {
@@ -792,6 +805,7 @@ fn agent_set_to_work(runs_folder: &Path, plan: &Value) -> Result<WatchedAgent, S
         started,
         time_limit: Duration::from_secs(time_limit_minutes * 60),
         launched_by,
+        list_price_usd_of_its_earlier_messages,
         _taking_a_message: taking_a_message,
         _locked_until_the_agent_ends: locked_until_the_agent_ends,
     })
@@ -814,6 +828,13 @@ impl WatchedAgent {
                     self.time_limit.as_secs() / 60
                 ));
             }
+            if self
+                .folder_of_its_record
+                .join(FILE_THAT_ASKS_THE_WATCHER_TO_STOP_THE_AGENT)
+                .exists()
+            {
+                break Some(WHY_AN_AGENT_STOPPED_ON_REQUEST.to_owned());
+            }
             if parent_id() != self.launched_by {
                 break Some(
                     "the agent was stopped because the session that launched it ended".to_owned(),
@@ -826,15 +847,26 @@ impl WatchedAgent {
             let _ = self.agent.wait();
             let _ = fs::write(
                 self.folder_of_its_record.join(WHAT_CLAUDE_PRINTED_FILE),
-                json!({"is_error": true, "result": why_it_was_stopped}).to_string(),
+                json!({
+                    "is_error": why_it_was_stopped != WHY_AN_AGENT_STOPPED_ON_REQUEST,
+                    "result": why_it_was_stopped,
+                })
+                .to_string(),
             );
         }
-        let cost = match list_price_usd_of_a_finished_run(runs_folder, &self.agent_id) {
-            Ok(list_price_usd) => json!({"list_price_usd": list_price_usd}),
-            Err(why_not) => json!({"not_recorded": why_not}),
+        let cost = match (
+            list_price_usd_of_a_finished_run(runs_folder, &self.agent_id),
+            &self.list_price_usd_of_its_earlier_messages,
+        ) {
+            (Ok(Some(list_price_usd_of_every_message)), Ok(list_price_usd_of_earlier_messages)) => {
+                json!({"list_price_usd": list_price_usd_of_every_message - list_price_usd_of_earlier_messages})
+            }
+            (Ok(None), _) => json!({"list_price_usd": null}),
+            (Err(why_not), _) => json!({"not_recorded": why_not}),
+            (_, Err(why_not)) => json!({"not_recorded": why_not}),
         };
         fs::write(
-            self.folder_of_its_record.join("cost.json"),
+            self.folder_of_its_record.join(COST_FILE),
             json!({
                 "seconds": self.started.elapsed().as_secs(),
                 "stopped": why_it_was_stopped,
@@ -842,24 +874,13 @@ impl WatchedAgent {
             })
             .to_string(),
         )
-        .map_err(|error| format!("cost.json cannot be written: {error}"))
+        .map_err(|error| format!("{COST_FILE} cannot be written: {error}"))
     }
 }
 
 pub fn report_once_an_agent_ended(runs_folder: &Path, agent_id: &str) -> Result<String, String> {
-    let folder_of_the_agent = folder_of_an_agent_squire_launched(runs_folder, agent_id)?;
-    let record_of_its_newest_message = match later_messages_sent_to(&folder_of_the_agent)? {
-        0 => folder_of_the_agent,
-        later_messages => folder_of_the_agent.join(format!(
-            "{LATER_MESSAGE_FOLDER_PREFIX}{}",
-            NUMBER_OF_THE_FIRST_LATER_MESSAGE + later_messages - 1
-        )),
-    };
-    fs::File::open(record_of_its_newest_message.join(FILE_LOCKED_WHILE_THE_AGENT_WORKS))
-        .and_then(|locked_while_the_agent_works| locked_while_the_agent_works.lock_shared())
-        .map_err(|error| {
-            format!("the end of the agent {agent_id} cannot be waited for: {error}")
-        })?;
+    let record_of_its_newest_message = record_of_the_newest_message(runs_folder, agent_id)?;
+    until_the_agent_ends(&record_of_its_newest_message, agent_id)?;
     let outcome: Value =
         fs::read_to_string(record_of_its_newest_message.join(WHAT_CLAUDE_PRINTED_FILE))
             .ok()
@@ -875,6 +896,57 @@ pub fn report_once_an_agent_ended(runs_folder: &Path, agent_id: &str) -> Result<
         return Err(format!("the agent ended and reported an error: {report}"));
     }
     Ok(report.to_owned())
+}
+
+pub fn stop_an_agent_at_work(runs_folder: &Path, agent_id: &str) -> Result<String, String> {
+    let record_of_its_newest_message = record_of_the_newest_message(runs_folder, agent_id)?;
+    let locked_while_the_agent_works =
+        fs::File::open(record_of_its_newest_message.join(FILE_LOCKED_WHILE_THE_AGENT_WORKS))
+            .map_err(|error| format!("the agent {agent_id} cannot be stopped: {error}"))?;
+    match locked_while_the_agent_works.try_lock_shared() {
+        Ok(()) => return Err(format!("the agent {agent_id} is not at work")),
+        Err(fs::TryLockError::WouldBlock) => {}
+        Err(fs::TryLockError::Error(error)) => {
+            return Err(format!("the agent {agent_id} cannot be stopped: {error}"))
+        }
+    }
+    fs::write(
+        record_of_its_newest_message.join(FILE_THAT_ASKS_THE_WATCHER_TO_STOP_THE_AGENT),
+        "",
+    )
+    .map_err(|error| format!("the agent {agent_id} cannot be asked to stop: {error}"))?;
+    until_the_agent_ends(&record_of_its_newest_message, agent_id)?;
+    let why_it_stopped = fs::read_to_string(record_of_its_newest_message.join(COST_FILE))
+        .ok()
+        .and_then(|record| serde_json::from_str::<Value>(&record).ok())
+        .and_then(|record| {
+            record
+                .get("stopped")
+                .and_then(Value::as_str)
+                .map(str::to_owned)
+        });
+    Ok(match why_it_stopped.as_deref() {
+        Some(WHY_AN_AGENT_STOPPED_ON_REQUEST) => format!("The agent {agent_id} was stopped."),
+        Some(why_it_stopped) => format!("The agent {agent_id} ended first: {why_it_stopped}."),
+        None => format!("The agent {agent_id} ended on its own before it could be stopped."),
+    })
+}
+
+fn record_of_the_newest_message(runs_folder: &Path, agent_id: &str) -> Result<PathBuf, String> {
+    let folder_of_the_agent = folder_of_an_agent_squire_launched(runs_folder, agent_id)?;
+    Ok(match later_messages_sent_to(&folder_of_the_agent)? {
+        0 => folder_of_the_agent,
+        later_messages => folder_of_the_agent.join(format!(
+            "{LATER_MESSAGE_FOLDER_PREFIX}{}",
+            NUMBER_OF_THE_FIRST_LATER_MESSAGE + later_messages - 1
+        )),
+    })
+}
+
+fn until_the_agent_ends(record_of_its_newest_message: &Path, agent_id: &str) -> Result<(), String> {
+    fs::File::open(record_of_its_newest_message.join(FILE_LOCKED_WHILE_THE_AGENT_WORKS))
+        .and_then(|locked_while_the_agent_works| locked_while_the_agent_works.lock_shared())
+        .map_err(|error| format!("the end of the agent {agent_id} cannot be waited for: {error}"))
 }
 
 fn is_shaped_like_an_id_squire_makes(agent_id: &str) -> bool {

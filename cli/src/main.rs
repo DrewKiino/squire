@@ -12,9 +12,13 @@ use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
 
-use crate::launched_agent::{report_once_an_agent_ended, watch_an_agent, LAUNCH_WRITER};
+use crate::launched_agent::{
+    report_once_an_agent_ended, stop_an_agent_at_work, watch_an_agent, LAUNCH_WRITER,
+};
 use crate::permission_mode_handover::hand_over_the_permission_mode_of_the_session;
-use crate::session_hook::{answer_to_a_tool_call_about_to_run, name_in_the_session, WhereTheHookRuns};
+use crate::session_hook::{
+    answer_to_a_tool_call_about_to_run, name_in_the_session, WhereTheHookRuns,
+};
 use crate::tools_server::{serve_the_launch_tools, WhoTheToolsServe};
 
 const RUNS_FOLDER_UNDER_HOME: &str = ".squire/runs";
@@ -54,6 +58,19 @@ enum Command {
         about = "wait until an agent that was launched without waiting ends, then print its report"
     )]
     Report {
+        #[arg(value_name = "AGENT_ID", help = "the id its launch returned")]
+        agent_id: String,
+        #[arg(
+            long,
+            value_name = "FOLDER",
+            help = "where the record of each launched agent is, ~/.squire/runs when left out"
+        )]
+        runs: Option<PathBuf>,
+    },
+    #[command(
+        about = "stop an agent at work with every process it started, wait until it has ended, and say so; its report then says it was stopped"
+    )]
+    Stop {
         #[arg(value_name = "AGENT_ID", help = "the id its launch returned")]
         agent_id: String,
         #[arg(
@@ -127,6 +144,9 @@ fn main() -> ExitCode {
         Command::Report { agent_id, runs } => runs_folder_or_default(runs)
             .and_then(|runs_folder| report_once_an_agent_ended(&runs_folder, &agent_id))
             .map(|report| println!("{report}")),
+        Command::Stop { agent_id, runs } => runs_folder_or_default(runs)
+            .and_then(|runs_folder| stop_an_agent_at_work(&runs_folder, &agent_id))
+            .map(|what_happened| println!("{what_happened}")),
         Command::Watch { runs } => {
             runs_folder_or_default(runs).and_then(|runs_folder| watch_an_agent(&runs_folder))
         }
