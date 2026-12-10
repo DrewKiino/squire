@@ -98,6 +98,19 @@ pub fn commands_the_caller_denied(arguments: &Value) -> Result<Vec<DeniedCommand
         .collect()
 }
 
+pub fn with_the_denied_commands_of_the_launching_agent(
+    of_the_launching_agent: &[DeniedCommand],
+    of_this_launch: Vec<DeniedCommand>,
+) -> Vec<DeniedCommand> {
+    let mut denied = of_the_launching_agent.to_vec();
+    for rule in of_this_launch {
+        if !denied.contains(&rule) {
+            denied.push(rule);
+        }
+    }
+    denied
+}
+
 pub fn as_recorded(denied: &[DeniedCommand]) -> Value {
     Value::Array(
         denied

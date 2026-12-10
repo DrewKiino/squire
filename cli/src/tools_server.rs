@@ -5,7 +5,7 @@ use std::thread;
 
 use serde_json::{json, Value};
 
-use crate::denied_commands::INPUT_THAT_DENIES_COMMANDS;
+use crate::denied_commands::{DeniedCommand, INPUT_THAT_DENIES_COMMANDS};
 use crate::launched_agent::{
     launch, LaunchTool, EFFORTS_CLAUDE_TAKES, INPUT_THAT_NAMES_AN_EARLIER_AGENT,
     INPUT_THAT_NAMES_THE_FOLDERS, INPUT_THAT_SETS_THE_EFFORT, INPUT_THAT_SETS_THE_MODEL,
@@ -38,7 +38,11 @@ impl WhoTheToolsServe {
     }
 }
 
-pub fn serve_the_launch_tools(runs_folder: &Path, who: &WhoTheToolsServe) {
+pub fn serve_the_launch_tools(
+    runs_folder: &Path,
+    who: &WhoTheToolsServe,
+    denied_by_the_agent_served: &[DeniedCommand],
+) {
     let who = *who;
     let standard_output = Arc::new(Mutex::new(std::io::stdout()));
     let mut launches_under_way = Vec::new();
@@ -56,6 +60,7 @@ pub fn serve_the_launch_tools(runs_folder: &Path, who: &WhoTheToolsServe) {
         let parameters = message.get("params").cloned().unwrap_or(Value::Null);
         if method == "tools/call" {
             let runs_folder = runs_folder.to_owned();
+            let denied_by_the_agent_served = denied_by_the_agent_served.to_vec();
             let standard_output = Arc::clone(&standard_output);
             launches_under_way.push(thread::spawn(move || {
                 let reply_with = |result: Value| {
@@ -89,6 +94,7 @@ pub fn serve_the_launch_tools(runs_folder: &Path, who: &WhoTheToolsServe) {
                     tool,
                     &arguments,
                     permission_mode_of_the_session.as_deref(),
+                    &denied_by_the_agent_served,
                 ));
             }));
             continue;
@@ -119,8 +125,15 @@ fn answer_a_launch(
     tool: &LaunchTool,
     arguments: &Value,
     permission_mode_of_the_session: Option<&str>,
+    denied_by_the_agent_served: &[DeniedCommand],
 ) -> Value {
-    let launched = match launch(runs_folder, tool, arguments, permission_mode_of_the_session) {
+    let launched = match launch(
+        runs_folder,
+        tool,
+        arguments,
+        permission_mode_of_the_session,
+        denied_by_the_agent_served,
+    ) {
         Ok(launched) => launched,
         Err(why_not) => return failed(why_not),
     };

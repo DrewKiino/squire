@@ -9,7 +9,10 @@ use std::time::{Duration, Instant};
 use serde_json::{json, Value};
 use uuid::Uuid;
 
-use crate::denied_commands::{as_recorded, commands_the_caller_denied, INPUT_THAT_DENIES_COMMANDS};
+use crate::denied_commands::{
+    as_recorded, commands_the_caller_denied, with_the_denied_commands_of_the_launching_agent,
+    DeniedCommand, INPUT_THAT_DENIES_COMMANDS,
+};
 use crate::named_skills::{
     instructions_for_the_agent, names_of, skills_the_caller_named, INPUT_THAT_NAMES_THE_SKILLS,
 };
@@ -173,7 +176,7 @@ impl LaunchTool {
         } else {
             format!("You are an agent squire launched, so the agents you launch run no skills and launch no agents of their own. {INPUT_THAT_SETS_THE_MODEL} and {INPUT_THAT_SETS_THE_EFFORT} set the agent's model and effort.")
         };
-        let deny = how_a_call_denies_commands();
+        let deny = how_a_call_denies_commands(takes_skills);
         if self.reads_only() {
             format!("Launch an agent that only reads. Use it for every agent that searches, reads or reviews, including where instructions name an Explore agent. Its shell runs only commands that change nothing, it writes no file, and its reply is its report. {what_each_kind_does} {folders} {skills} {deny} {returns_at_once} {stopped} {together}")
         } else {
@@ -203,7 +206,7 @@ const TOOLS_THAT_CHANGE_FILES: [&str; 3] = ["Edit", "Write", "NotebookEdit"];
 const THE_SHELL: &str = "Bash";
 const SKILLS_FILE: &str = "skills.md";
 const DENIED_COMMANDS_FILE: &str = "denied-commands.json";
-const FLAG_THAT_NAMES_THE_DENIED_COMMANDS: &str = "--denied-commands";
+pub const FLAG_THAT_NAMES_THE_DENIED_COMMANDS: &str = "--denied-commands";
 const MCP_SERVER_OF_AN_AGENT_THAT_LAUNCHES_AGENTS_FILE: &str = "agents-mcp-server.json";
 pub const FLAG_OF_THE_TOOLS_SERVED_INSIDE_AN_AGENT: &str = "--inside-an-agent-squire-launched";
 pub const FLAG_OF_THE_TOOLS_SERVED_TO_A_READER: &str = "--reads-only";
@@ -221,8 +224,13 @@ fn how_a_call_names_skills(reads_only: bool) -> String {
     format!("{INPUT_THAT_NAMES_THE_SKILLS} names the skills the agent runs, and none when left out: name every skill a named skill uses in turn, each exactly. A name squire does not find in the launch folder's .claude/skills, in ~/.claude/skills or as an enabled plugin's skill runs as a skill built into Claude Code, and a name that is neither ends the agent with MISSING. A skill whose SKILL.md has an allowed-tools line takes its tools from it, so leave tools out for it; for every other skill, a skill built into Claude Code included, list in tools every tool it uses. {what_it_may_be_given} A skill that needs an MCP tool, AskUserQuestion, the web or any other tool is refused. A skill that needs Agent or Task launches squire agents, which run no skills of their own. {INPUT_THAT_SETS_THE_MODEL} and {INPUT_THAT_SETS_THE_EFFORT} set the agent's model and effort; your Claude Code settings choose when they are left out.")
 }
 
-fn how_a_call_denies_commands() -> String {
-    format!("{INPUT_THAT_DENIES_COMMANDS} names shell commands the agent may not run, each as {{command, with, why}}: command is the program and its leading words, such as ssh or git push; with, when given, is words the command must also contain, such as --machine hela; why is shown to the agent when the command is refused. A denied command is refused in any form the agent writes it: after &&, ; or |, inside $(...), backticks or a subshell, in a sh -c, bash -c or zsh -lc string, behind env, command, exec, xargs, nohup, time, sudo or timeout, by its full path, in a script file on disk that the command runs with bash, sh, zsh, source, . or the script's path, and in the scripts that script runs. Not caught: eval, a command built from variables, a command run from another language such as python -c or node -e, and a git alias.")
+fn how_a_call_denies_commands(takes_skills: bool) -> String {
+    let who_else_is_denied = if takes_skills {
+        "Every agent it launches is denied them too."
+    } else {
+        "Every command your own launch denied is denied to the agent too, added to any the call names."
+    };
+    format!("{INPUT_THAT_DENIES_COMMANDS} names shell commands the agent may not run, each as {{command, with, why}}: command is the program and its leading words, such as ssh or git push; with, when given, is words the command must also contain, such as --machine hela; why is shown to the agent when the command is refused. {who_else_is_denied} A denied command is refused in any form the agent writes it: after &&, ; or |, inside $(...), backticks or a subshell, in a sh -c, bash -c or zsh -lc string, behind env, command, exec, xargs, nohup, time, sudo or timeout, by its full path, in a script file on disk that the command runs with bash, sh, zsh, source, . or the script's path, and in the scripts that script runs. Not caught: eval, a command built from variables, a command run from another language such as python -c or node -e, and a git alias.")
 }
 
 const CHALLENGER: &str = "You challenge a plan, a design or a conclusion for the Lead Agent. Your job is to refute its claims by reading the code, not to confirm them. Everything you need is in your task: the claims, the code and the refs to read it at, and any measurements.\n\n- Read only. Change no file in any repository, build nothing, and run nothing that takes more than a few seconds. Read code at the named refs from inside the repository: cd <repo> as a command of its own, then in the commands after it git grep -n <pattern> <ref>, and git show <ref>:<path> | sed -n '<from>,<to>p'.\n- Keep every command's output short: never print a whole file, or more than about 80 lines at once. Find the place with git grep -n first, then print only the lines you need, and pipe through head when you cannot tell how long an output will be.\n- Argue every claim in the directions your task names. Where it names none, argue that the claim is wrong, that it is not needed, and that something it should cover is missing.\n- Every refutation quotes the line it rests on: path:line and the line, verbatim, from code, a requirement quote or a measurement. A refutation with no quoted line does not count.\n- When a real search finds nothing against a claim, answer CANNOT_REFUTE and say what you searched. Answer ABSTAIN only when the claim cannot be checked from what you were given. Never invent an argument.\n- Report one JSON object per claim, plus one per claim the task is missing (row \"new\"), all in one JSON array: {\"row\": \"<the task's name for the claim, or its number in the order given>\", \"verdict\": \"REFUTE\" | \"ABSTAIN\" | \"CANNOT_REFUTE\", \"direction\": \"<the direction argued, or what should change, in a few words>\", \"quoted_line\": \"<path:line> <the line>\", \"refutation\": \"<the concrete input or caller that breaks the claim, in one sentence>\", \"proposal\": \"<the claim as it should read, or the new claim>\", \"searched\": \"<what you searched or read>\"}. Escape every tab and newline inside a JSON string. Follow any further format your task names.\n- Write no file: your reply is your report. Never write em dashes.";
@@ -256,6 +264,7 @@ pub fn launch(
     tool: &LaunchTool,
     arguments: &Value,
     permission_mode_of_the_session: Option<&str>,
+    denied_by_the_launching_agent: &[DeniedCommand],
 ) -> Result<Launched, String> {
     let kinds_of_this_tool = tool.kind_names().join(", ");
     let asked_for = arguments
@@ -300,7 +309,12 @@ pub fn launch(
     {
         None | Some(Value::Null) => {
             let launch_folder = std::env::current_dir().map_err(|error| error.to_string())?;
-            let chosen = chosen_for_a_first_message(kind, arguments, &launch_folder)?;
+            let chosen = chosen_for_a_first_message(
+                kind,
+                arguments,
+                &launch_folder,
+                denied_by_the_launching_agent,
+            )?;
             (
                 Uuid::new_v4().to_string(),
                 FIRST_MESSAGE,
@@ -430,9 +444,13 @@ fn chosen_for_a_first_message(
     kind: &Kind,
     arguments: &Value,
     launch_folder: &Path,
+    denied_by_the_launching_agent: &[DeniedCommand],
 ) -> Result<Value, String> {
     let skills = skills_the_caller_named(arguments, launch_folder)?;
-    let denied_commands = commands_the_caller_denied(arguments)?;
+    let denied_commands = with_the_denied_commands_of_the_launching_agent(
+        denied_by_the_launching_agent,
+        commands_the_caller_denied(arguments)?,
+    );
     let folders_it_reads = folders_the_caller_named(arguments)?;
     let model = optional_text(arguments, INPUT_THAT_SETS_THE_MODEL)?;
     let effort = optional_text(arguments, INPUT_THAT_SETS_THE_EFFORT)?;
@@ -786,6 +804,17 @@ fn agent_set_to_work(runs_folder: &Path, plan: &Value) -> Result<WatchedAgent, S
                 json!(FLAG_OF_THE_TOOLS_SERVED_INSIDE_AN_AGENT),
             ])
             .chain((!kind.changes_files).then(|| json!(FLAG_OF_THE_TOOLS_SERVED_TO_A_READER)))
+            .chain(
+                denies_commands
+                    .then(|| {
+                        [
+                            json!(FLAG_THAT_NAMES_THE_DENIED_COMMANDS),
+                            json!(denied_commands_file),
+                        ]
+                    })
+                    .into_iter()
+                    .flatten(),
+            )
             .collect::<Vec<_>>();
         written(
             MCP_SERVER_OF_AN_AGENT_THAT_LAUNCHES_AGENTS_FILE,
@@ -1064,7 +1093,7 @@ fn what_the_first_launch_of_an_earlier_agent_chose(
         .ok_or_else(no_such_agent)?;
     let chosen = match first_asked.get("chosen") {
         Some(chosen) => chosen.clone(),
-        None => chosen_for_a_first_message(kind_asked_for, &json!({}), &folder)?,
+        None => chosen_for_a_first_message(kind_asked_for, &json!({}), &folder, &[])?,
     };
     Ok((folder, chosen))
 }

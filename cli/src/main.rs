@@ -55,6 +55,12 @@ enum Command {
         inside_an_agent_squire_launched: bool,
         #[arg(long, help = "serve launch_reader alone")]
         reads_only: bool,
+        #[arg(
+            long,
+            value_name = "FILE",
+            help = "the shell commands the launch of the agent served denied, a JSON list of {command, with, why}, which every agent it launches is denied too"
+        )]
+        denied_commands: Option<PathBuf>,
     },
     #[command(
         about = "wait until an agent that was launched without waiting ends, then print its report"
@@ -140,14 +146,17 @@ fn main() -> ExitCode {
             runs,
             inside_an_agent_squire_launched,
             reads_only,
-        } => runs_folder_or_default(runs).map(|runs_folder| {
+            denied_commands,
+        } => runs_folder_or_default(runs).and_then(|runs_folder| {
             serve_the_launch_tools(
                 &runs_folder,
                 &WhoTheToolsServe {
                     inside_an_agent_squire_launched,
                     reads_only,
                 },
+                &denied_commands_named_by(denied_commands)?,
             );
+            Ok(())
         }),
         Command::Report { agent_id, runs } => runs_folder_or_default(runs)
             .and_then(|runs_folder| report_once_an_agent_ended(&runs_folder, &agent_id))
