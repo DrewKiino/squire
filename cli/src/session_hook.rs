@@ -1,3 +1,5 @@
+use std::path::Path;
+
 use serde_json::{json, Value};
 
 use crate::denied_commands::{refusal_of, DeniedCommand};
@@ -49,7 +51,12 @@ fn why_the_tool_call_is_refused(
     if where_it_runs.inside_an_agent_squire_launched {
         if tool == TOOL_OF_CLAUDE_THAT_RUNS_SHELL_COMMANDS {
             let shell_command = input("command").and_then(Value::as_str).unwrap_or("");
-            if let Some(refusal) = refusal_of(shell_command, where_it_runs.denied_commands) {
+            let working_folder = tool_call.get("cwd").and_then(Value::as_str).unwrap_or("");
+            if let Some(refusal) = refusal_of(
+                shell_command,
+                Path::new(working_folder),
+                where_it_runs.denied_commands,
+            ) {
                 return Some(refusal);
             }
         }

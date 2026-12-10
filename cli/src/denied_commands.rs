@@ -1,5 +1,8 @@
+use std::collections::HashSet;
 use std::fs;
-use std::path::Path;
+use std::io::Read;
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
 
 use serde_json::{json, Value};
 
@@ -11,6 +14,9 @@ const WORDS_THAT_SHAPE_A_COMMAND_AND_RUN_NOTHING: [&str; 14] = [
 const SHELLS: [&str; 6] = ["sh", "bash", "zsh", "dash", "ksh", "fish"];
 const SHELL_OPTIONS_WITH_A_VALUE: [&str; 6] = ["-o", "+o", "-O", "+O", "--rcfile", "--init-file"];
 const OPTIONS_OF_FIND_THAT_RUN_A_COMMAND: [&str; 4] = ["-exec", "-execdir", "-ok", "-okdir"];
+const COMMANDS_THAT_RUN_A_SCRIPT_IN_THE_SHELL: [&str; 2] = ["source", "."];
+const ANY_EXECUTE_PERMISSION: u32 = 0o111;
+const BYTES_LOOKED_AT_FOR_A_ZERO_BYTE_THAT_MARKS_A_PROGRAM: usize = 8000;
 
 #[derive(Clone, PartialEq)]
 pub struct DeniedCommand {
@@ -111,9 +117,13 @@ pub fn commands_denied_in_file(file: &Path) -> Result<Vec<DeniedCommand>, String
     commands_the_caller_denied(&json!({ INPUT_THAT_DENIES_COMMANDS: rules }))
 }
 
-pub fn refusal_of(shell_command: &str, denied: &[DeniedCommand]) -> Option<String> {
+pub fn refusal_of(
+    shell_command: &str,
+    working_folder: &Path,
+    denied: &[DeniedCommand],
+) -> Option<String> {
     let mut found = ProgramsRun::default();
-    found.in_script(shell_command);
+    found.in_script(shell_command, working_folder);
     denied
         .iter()
         .find(|rule| found.runs.iter().any(|run| rule.is_run_by(run)))
@@ -170,19 +180,60 @@ fn words_of(text: &str) -> Vec<String> {
         .unwrap_or_default()
 }
 
+fn resolved(folder: &Path, written: &str) -> PathBuf {
+    let home = || std::env::var_os("HOME").map(PathBuf::from);
+    match (written, written.strip_prefix("~/")) {
+        ("~", _) => home().unwrap_or_default(),
+        (_, Some(under_home)) => home().unwrap_or_default().join(under_home),
+        _ => folder.join(written),
+    }
+}
+
 #[derive(Default)]
 struct ProgramsRun {
     runs: Vec<Vec<String>>,
+    scripts_read: HashSet<PathBuf>,
 }
 
 impl ProgramsRun {
-    fn in_script(&mut self, script: &str) {
+    fn in_script(&mut self, script: &str, working_folder: &Path) {
+        let mut folder = working_folder.to_path_buf();
         for command in commands_in(script) {
-            self.in_one_command(&command.words, command.standard_input.as_deref());
+            if let [cd, to, ..] = command.words.as_slice() {
+                if cd == "cd" && !to.starts_with('-') {
+                    folder = resolved(&folder, to);
+                }
+            }
+            self.in_one_command(&command.words, command.standard_input.as_deref(), &folder);
         }
     }
 
-    fn in_one_command(&mut self, words: &[String], standard_input: Option<&str>) {
+    fn in_script_file(&mut self, written: &str, folder: &Path, runs_without_a_shell: bool) {
+        let Ok(file) = fs::canonicalize(resolved(folder, written)) else {
+            return;
+        };
+        if runs_without_a_shell
+            && !fs::metadata(&file)
+                .is_ok_and(|found| found.permissions().mode() & ANY_EXECUTE_PERMISSION != 0)
+        {
+            return;
+        }
+        if !self.scripts_read.insert(file.clone()) {
+            return;
+        }
+        let mut start = [0u8; BYTES_LOOKED_AT_FOR_A_ZERO_BYTE_THAT_MARKS_A_PROGRAM];
+        let starts_like_text = fs::File::open(&file)
+            .and_then(|mut opened| opened.read(&mut start))
+            .is_ok_and(|read| !start[..read].contains(&0));
+        if let Some(text) = starts_like_text
+            .then(|| fs::read_to_string(&file).ok())
+            .flatten()
+        {
+            self.in_script(&text, folder);
+        }
+    }
+
+    fn in_one_command(&mut self, words: &[String], standard_input: Option<&str>, folder: &Path) {
         let mut rest = words;
         let mut standard_input = standard_input;
         loop {
@@ -232,21 +283,34 @@ impl ProgramsRun {
                                 .take_while(|word| *word != ";" && *word != "+")
                                 .cloned()
                                 .collect::<Vec<_>>();
-                            self.in_one_command(&command_of_find, None);
+                            self.in_one_command(&command_of_find, None, folder);
                         }
                     }
                     return;
                 }
                 shell if SHELLS.contains(&shell) => {
-                    self.in_a_shell(after, standard_input);
+                    self.in_a_shell(after, standard_input, folder);
                     return;
                 }
-                _ => return,
+                script_runner
+                    if COMMANDS_THAT_RUN_A_SCRIPT_IN_THE_SHELL.contains(&script_runner) =>
+                {
+                    if let Some(script) = after.first() {
+                        self.in_script_file(script, folder, false);
+                    }
+                    return;
+                }
+                _ => {
+                    if first.contains('/') {
+                        self.in_script_file(first, folder, true);
+                    }
+                    return;
+                }
             };
         }
     }
 
-    fn in_a_shell(&mut self, words: &[String], standard_input: Option<&str>) {
+    fn in_a_shell(&mut self, words: &[String], standard_input: Option<&str>, folder: &Path) {
         let mut reads_a_command_string = false;
         let mut at = 0;
         while let Some(word) = words.get(at) {
@@ -268,8 +332,9 @@ impl ProgramsRun {
             };
         }
         match (reads_a_command_string, words.get(at), standard_input) {
-            (true, Some(command_string), _) => self.in_script(command_string),
-            (false, None, Some(script)) => self.in_script(script),
+            (true, Some(command_string), _) => self.in_script(command_string, folder),
+            (false, Some(script), _) => self.in_script_file(script, folder, false),
+            (false, None, Some(script)) => self.in_script(script, folder),
             _ => {}
         }
     }
