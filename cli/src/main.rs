@@ -19,7 +19,7 @@ use crate::launched_agent::{
 };
 use crate::permission_mode_handover::hand_over_the_permission_mode_of_the_session;
 use crate::session_hook::{
-    answer_to_a_tool_call_about_to_run, name_in_the_session, WhereTheHookRuns,
+    answer_to_a_tool_call_about_to_run, name_in_the_session, refusal_because, WhereTheHookRuns,
 };
 use crate::tools_server::{serve_the_launch_tools, WhoTheToolsServe};
 
@@ -174,37 +174,48 @@ fn main() -> ExitCode {
             built_in_skills,
             skills_given_as_text,
             denied_commands,
-        } => denied_commands_named_by(denied_commands)
-            .and_then(|denied_commands| {
+        } => match denied_commands_named_by(denied_commands) {
+            Err(why_not) => {
+                println!(
+                    "{}",
+                    refusal_because(format!(
+                        "refused: the denied commands of this launch cannot be read: {why_not}"
+                    ))
+                );
+                Ok(())
+            }
+            Ok(denied_commands) => {
                 serde_json::from_reader::<_, serde_json::Value>(std::io::stdin().lock())
                     .map_err(|error| format!("the hook's input cannot be read: {error}"))
-                    .map(|tool_call| (tool_call, denied_commands))
-            })
-            .and_then(|(tool_call, denied_commands)| {
-                if let Some(refusal) = answer_to_a_tool_call_about_to_run(
-                    &tool_call,
-                    &WhereTheHookRuns {
-                        names_of_squires_tools_start_with: &tools_start_with,
-                        inside_an_agent_squire_launched,
-                        built_in_skills_the_launch_named: &built_in_skills,
-                        skills_given_as_text: &skills_given_as_text,
-                        denied_commands: &denied_commands,
-                    },
-                ) {
-                    println!("{refusal}");
-                    return Ok(());
-                }
-                let a_launch_of_an_agent_that_changes_files = tool_call
-                    .get("tool_name")
-                    .and_then(serde_json::Value::as_str)
-                    == Some(name_in_the_session(&tools_start_with, LAUNCH_WRITER.name).as_str());
-                if !a_launch_of_an_agent_that_changes_files {
-                    return Ok(());
-                }
-                runs_folder_or_default(runs).and_then(|runs_folder| {
-                    hand_over_the_permission_mode_of_the_session(&runs_folder, &tool_call)
-                })
-            }),
+                    .and_then(|tool_call| {
+                        if let Some(refusal) = answer_to_a_tool_call_about_to_run(
+                            &tool_call,
+                            &WhereTheHookRuns {
+                                names_of_squires_tools_start_with: &tools_start_with,
+                                inside_an_agent_squire_launched,
+                                built_in_skills_the_launch_named: &built_in_skills,
+                                skills_given_as_text: &skills_given_as_text,
+                                denied_commands: &denied_commands,
+                            },
+                        ) {
+                            println!("{refusal}");
+                            return Ok(());
+                        }
+                        let a_launch_of_an_agent_that_changes_files = tool_call
+                            .get("tool_name")
+                            .and_then(serde_json::Value::as_str)
+                            == Some(
+                                name_in_the_session(&tools_start_with, LAUNCH_WRITER.name).as_str(),
+                            );
+                        if !a_launch_of_an_agent_that_changes_files {
+                            return Ok(());
+                        }
+                        runs_folder_or_default(runs).and_then(|runs_folder| {
+                            hand_over_the_permission_mode_of_the_session(&runs_folder, &tool_call)
+                        })
+                    })
+            }
+        },
     };
     match outcome {
         Ok(()) => ExitCode::SUCCESS,

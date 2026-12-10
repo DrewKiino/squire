@@ -25,13 +25,15 @@ pub fn answer_to_a_tool_call_about_to_run(
     tool_call: &Value,
     where_it_runs: &WhereTheHookRuns,
 ) -> Option<Value> {
-    why_the_tool_call_is_refused(tool_call, where_it_runs).map(|why| {
-        json!({"hookSpecificOutput": {
-            "hookEventName": "PreToolUse",
-            "permissionDecision": "deny",
-            "permissionDecisionReason": why,
-        }})
-    })
+    why_the_tool_call_is_refused(tool_call, where_it_runs).map(refusal_because)
+}
+
+pub fn refusal_because(why: String) -> Value {
+    json!({"hookSpecificOutput": {
+        "hookEventName": "PreToolUse",
+        "permissionDecision": "deny",
+        "permissionDecisionReason": why,
+    }})
 }
 
 pub fn name_in_the_session(names_of_squires_tools_start_with: &str, tool_name: &str) -> String {
