@@ -337,6 +337,7 @@ pub fn launch(
                 agent_id,
                 kind,
                 arguments,
+                denied_by_the_launching_agent,
             )?;
             (agent_id.to_owned(), LATER_MESSAGE, folder, chosen)
         }
@@ -1053,6 +1054,7 @@ fn what_the_first_launch_of_an_earlier_agent_chose(
     agent_id: &str,
     kind_asked_for: &Kind,
     arguments: &Value,
+    denied_by_the_launching_agent: &[DeniedCommand],
 ) -> Result<(PathBuf, Value), String> {
     let folder_of_the_agent = folder_of_an_agent_squire_launched(runs_folder, agent_id)?;
     let no_such_agent = || format!("squire launched no agent with the id {agent_id}");
@@ -1091,9 +1093,16 @@ fn what_the_first_launch_of_an_earlier_agent_chose(
         .and_then(Value::as_str)
         .map(PathBuf::from)
         .ok_or_else(no_such_agent)?;
-    let chosen = match first_asked.get("chosen") {
+    let mut chosen = match first_asked.get("chosen") {
         Some(chosen) => chosen.clone(),
         None => chosen_for_a_first_message(kind_asked_for, &json!({}), &folder, &[])?,
     };
+    let denied_at_its_first_launch = commands_the_caller_denied(
+        &json!({ INPUT_THAT_DENIES_COMMANDS: chosen.get("denied_commands") }),
+    )?;
+    chosen["denied_commands"] = as_recorded(&with_the_denied_commands_of_the_launching_agent(
+        denied_by_the_launching_agent,
+        denied_at_its_first_launch,
+    ));
     Ok((folder, chosen))
 }
