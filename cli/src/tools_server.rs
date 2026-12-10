@@ -5,6 +5,7 @@ use std::thread;
 
 use serde_json::{json, Value};
 
+use crate::denied_commands::INPUT_THAT_DENIES_COMMANDS;
 use crate::launched_agent::{
     launch, LaunchTool, EFFORTS_CLAUDE_TAKES, INPUT_THAT_NAMES_AN_EARLIER_AGENT,
     INPUT_THAT_NAMES_THE_FOLDERS, INPUT_THAT_SETS_THE_EFFORT, INPUT_THAT_SETS_THE_MODEL,
@@ -178,6 +179,7 @@ fn description_of(tool: &LaunchTool, who: &WhoTheToolsServe) -> Value {
     if !who.inside_an_agent_squire_launched {
         properties[INPUT_THAT_NAMES_THE_SKILLS] = json!({"type": "array", "description": "Skills the agent runs; none when left out. The tool's description says how to name them", "items": {"type": "object", "properties": {"name": {"type": "string", "description": "The skill's name, such as commit, code-review or plugin:skill"}, "tools": {"type": "array", "items": {"type": "string"}, "description": "Every tool the skill uses, only for a skill whose SKILL.md has no allowed-tools line"}}, "required": ["name"]}});
     }
+    properties[INPUT_THAT_DENIES_COMMANDS] = json!({"type": "array", "description": "Shell commands the agent may not run; none when left out. The tool's description says what is caught", "items": {"type": "object", "properties": {"command": {"type": "string", "description": "The program and its leading words, such as ssh or git push"}, "with": {"type": "string", "description": "Words the command must also contain to be refused, such as --machine hela"}, "why": {"type": "string", "description": "Why it is refused and what to do instead, shown to the agent"}}, "required": ["command", "why"]}});
     if tool.reads_only() {
         properties[INPUT_THAT_NAMES_THE_FOLDERS] = json!({"type": "array", "items": {"type": "string"}, "description": "Absolute paths of the folders outside this session's folder the agent reads or runs git in, such as another clone or worktree"});
     }

@@ -1,3 +1,4 @@
+mod denied_commands;
 mod launched_agent;
 mod named_skills;
 mod permission_mode_handover;
@@ -12,6 +13,7 @@ use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
 
+use crate::denied_commands::{commands_denied_in_file, DeniedCommand};
 use crate::launched_agent::{
     report_once_an_agent_ended, stop_an_agent_at_work, watch_an_agent, LAUNCH_WRITER,
 };
@@ -115,6 +117,12 @@ enum Command {
             help = "the skills the launch gave as text, which a Skill call is told to follow where they are written"
         )]
         skills_given_as_text: Vec<String>,
+        #[arg(
+            long,
+            value_name = "FILE",
+            help = "the shell commands the launch denied, a JSON list of {command, with, why}, which a Bash call may not run inside the agent"
+        )]
+        denied_commands: Option<PathBuf>,
     },
     #[command(
         hide = true,
@@ -156,9 +164,14 @@ fn main() -> ExitCode {
             inside_an_agent_squire_launched,
             built_in_skills,
             skills_given_as_text,
-        } => serde_json::from_reader::<_, serde_json::Value>(std::io::stdin().lock())
-            .map_err(|error| format!("the hook's input cannot be read: {error}"))
-            .and_then(|tool_call| {
+            denied_commands,
+        } => denied_commands_named_by(denied_commands)
+            .and_then(|denied_commands| {
+                serde_json::from_reader::<_, serde_json::Value>(std::io::stdin().lock())
+                    .map_err(|error| format!("the hook's input cannot be read: {error}"))
+                    .map(|tool_call| (tool_call, denied_commands))
+            })
+            .and_then(|(tool_call, denied_commands)| {
                 if let Some(refusal) = answer_to_a_tool_call_about_to_run(
                     &tool_call,
                     &WhereTheHookRuns {
@@ -166,6 +179,7 @@ fn main() -> ExitCode {
                         inside_an_agent_squire_launched,
                         built_in_skills_the_launch_named: &built_in_skills,
                         skills_given_as_text: &skills_given_as_text,
+                        denied_commands: &denied_commands,
                     },
                 ) {
                     println!("{refusal}");
@@ -190,6 +204,12 @@ fn main() -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+fn denied_commands_named_by(file: Option<PathBuf>) -> Result<Vec<DeniedCommand>, String> {
+    file.as_deref()
+        .map(commands_denied_in_file)
+        .unwrap_or(Ok(Vec::new()))
 }
 
 fn runs_folder_or_default(runs_folder: Option<PathBuf>) -> Result<PathBuf, String> {

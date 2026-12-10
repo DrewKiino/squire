@@ -1,9 +1,11 @@
 use serde_json::{json, Value};
 
+use crate::denied_commands::{refusal_of, DeniedCommand};
 use crate::launched_agent::{LAUNCH_READER, LAUNCH_WRITER};
 
 pub const TOOLS_OF_CLAUDE_THAT_LAUNCH_AN_AGENT: [&str; 2] = ["Agent", "Task"];
 pub const TOOL_OF_CLAUDE_THAT_RUNS_A_SKILL: &str = "Skill";
+pub const TOOL_OF_CLAUDE_THAT_RUNS_SHELL_COMMANDS: &str = "Bash";
 const KIND_CLAUDE_LAUNCHES_WHEN_NONE_IS_NAMED: &str = "general-purpose";
 const AGENTS_BUILT_INTO_CLAUDE_THAT_SQUIRE_LAUNCHES_IN_THEIR_PLACE: [&str; 2] =
     ["Explore", KIND_CLAUDE_LAUNCHES_WHEN_NONE_IS_NAMED];
@@ -14,6 +16,7 @@ pub struct WhereTheHookRuns<'a> {
     pub inside_an_agent_squire_launched: bool,
     pub built_in_skills_the_launch_named: &'a [String],
     pub skills_given_as_text: &'a [String],
+    pub denied_commands: &'a [DeniedCommand],
 }
 
 pub fn answer_to_a_tool_call_about_to_run(
@@ -44,6 +47,12 @@ fn why_the_tool_call_is_refused(
     let reader = name_in_the_session(names_of_squires_tools_start_with, LAUNCH_READER.name);
     let writer = name_in_the_session(names_of_squires_tools_start_with, LAUNCH_WRITER.name);
     if where_it_runs.inside_an_agent_squire_launched {
+        if tool == TOOL_OF_CLAUDE_THAT_RUNS_SHELL_COMMANDS {
+            let shell_command = input("command").and_then(Value::as_str).unwrap_or("");
+            if let Some(refusal) = refusal_of(shell_command, where_it_runs.denied_commands) {
+                return Some(refusal);
+            }
+        }
         if TOOLS_OF_CLAUDE_THAT_LAUNCH_AN_AGENT.contains(&tool) {
             return Some(format!(
                 "Inside an agent squire launched, every agent is a squire agent. Call {reader} for an agent that only reads ({}), or {writer}, if you have it, for one that changes files ({}), with the same description and prompt and the subagent_type that fits the job. If neither fits, stop and reply with one line: MISSING: an agent of that kind.",
