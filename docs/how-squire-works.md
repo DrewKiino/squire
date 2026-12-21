@@ -31,16 +31,17 @@ Every launch returns as soon as the agent is at work, with the agent's id, the c
 
 An agent launched with `launch_reader` starts with no memory, writes no file, and its reply is its report. Its Bash runs only the commands `claude` itself counts as changing nothing, such as `git show`, `git grep`, `grep`, `rg`, `ls` and `sed -n`, and refuses the rest, `git -C` and `cd <repo> && git` included; squire tells it to `cd` into the repository as a command of its own and run git in the commands after it. It always runs in `claude`'s default permission mode, whatever mode the session is in, so it reads only the folder it was launched from and the folders the call names in `folders`: absolute paths, such as another clone or worktree, which squire passes to `claude` with `--add-dir`. A folder that does not exist refuses the launch.
 
-A `builder` or `spiker` differs in four ways:
+A `builder` or `spiker` differs in five ways:
 
 - It holds the memory index of the folder it runs in, which `claude` loads by itself.
 - It runs the `PreToolUse` and `PostToolUse` hooks of `~/.claude/settings.json` and of the folder's `.claude/settings.json` and `.claude/settings.local.json`.
 - It runs in the session's permission mode, and every tool it has runs without asking.
 - It can be sent more messages. A later call with the agent's id as `continue_agent`, the same `subagent_type` and a `prompt` sends the same agent that prompt, with everything it read and did still in view. One agent works on one message at a time: a second message sent before the first has ended is refused.
+- It compacts its context at about 100K tokens instead of `claude`'s normal limit, through `CLAUDE_CODE_AUTO_COMPACT_WINDOW=200000` and `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE=50`.
 
 A `builder` or `spiker` has no MCP tools and no web tools, and skills and agents of its own only when the call names skills that need them.
 
-The measurements behind each kind are in [reeve's tests](https://github.com/DrewKiino/reeve/blob/master/docs/tests.md): the seventh to ninth tests for the Explore reader behind `explorer` and `simplifier`, the tenth for `reviewer`, the eleventh for the coder behind `builder` and `spiker`, the twelfth for `challenger`.
+The measurements behind each kind are in [reeve's tests](https://github.com/DrewKiino/reeve/blob/master/docs/tests.md): the seventh to ninth tests for the Explore reader behind `explorer` and `simplifier`, the tenth for `reviewer`, the eleventh for the coder behind `builder` and `spiker`, the twelfth for `challenger`, the fourteenth for the compaction limit of `builder` and `spiker`.
 
 `launch_reader` is marked read-only for the session and `launch_writer` is not. `claude` runs a tool's calls at the same time only when it carries that mark, so readers asked for in one turn start together and writers start one after another; either way the agents then work at the same time. The plugin's hook also refuses `launch_writer` while the session is in plan mode.
 

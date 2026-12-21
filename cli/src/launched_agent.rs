@@ -24,6 +24,11 @@ use crate::session_hook::{
 };
 use crate::session_settings::settings_an_agent_in_this_folder_runs_with;
 
+const COMPACTS_NEAR_100K_TOKENS_OF_CONTEXT: [(&str, &str); 2] = [
+    ("CLAUDE_CODE_AUTO_COMPACT_WINDOW", "200000"),
+    ("CLAUDE_AUTOCOMPACT_PCT_OVERRIDE", "50"),
+];
+
 pub struct Kind {
     pub asked_for_as: &'static str,
     pub what_it_does: &'static str,
@@ -848,6 +853,9 @@ fn agent_set_to_work(runs_folder: &Path, plan: &Value) -> Result<WatchedAgent, S
         if let Some(value) = chosen.get(field).and_then(Value::as_str) {
             claude.args([flag_of_claude, value]);
         }
+    }
+    if kind.changes_files {
+        claude.envs(COMPACTS_NEAR_100K_TOKENS_OF_CONTEXT);
     }
     claude
         .args(["--output-format", "json"])
