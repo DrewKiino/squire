@@ -5,14 +5,15 @@ use std::thread;
 
 use serde_json::{json, Value};
 
-use crate::denied_commands::{DeniedCommand, INPUT_THAT_DENIES_COMMANDS};
-use crate::launched_agent::{
+use crate::common::denied_commands::{DeniedCommand, INPUT_THAT_DENIES_COMMANDS};
+use crate::common::launched_agent::{
     launch, LaunchTool, EFFORTS_CLAUDE_TAKES, INPUT_THAT_NAMES_AN_EARLIER_AGENT,
     INPUT_THAT_NAMES_THE_FOLDERS, INPUT_THAT_SETS_THE_EFFORT, INPUT_THAT_SETS_THE_MODEL,
     INPUT_THAT_SETS_THE_TIME_LIMIT, LAUNCH_TOOLS,
 };
-use crate::named_skills::INPUT_THAT_NAMES_THE_SKILLS;
-use crate::permission_mode_handover::permission_mode_handed_over_for_this_call;
+use crate::common::named_skills::INPUT_THAT_NAMES_THE_SKILLS;
+use crate::common::permission_mode_handover::permission_mode_handed_over_for_this_call;
+use crate::sys::as_a_shell_writes_it;
 
 const SERVER_NAME: &str = "squire";
 const PROTOCOL_VERSION_WHEN_THE_CLIENT_NAMES_NONE: &str = "2025-06-18";
@@ -139,15 +140,14 @@ fn answer_a_launch(
     };
     let agent_id = launched.agent_id;
     let squire = std::env::current_exe()
-        .map(|squire| squire.display().to_string())
+        .map(|squire| as_a_shell_writes_it(&squire))
         .unwrap_or_else(|_| SERVER_NAME.to_owned());
+    let runs_folder = as_a_shell_writes_it(runs_folder);
     let how_to_get_its_report = format!(
-        "The agent {agent_id} is at work, and this call did not wait for it to end. To get its report, run this command with the Bash tool and run_in_background set to true. It returns when the agent ends and prints the report: '{squire}' report {agent_id} --runs '{}'",
-        runs_folder.display()
+        "The agent {agent_id} is at work, and this call did not wait for it to end. To get its report, run this command with the Bash tool and run_in_background set to true. It returns when the agent ends and prints the report: '{squire}' report {agent_id} --runs '{runs_folder}'"
     );
     let how_to_stop_it = format!(
-        "To stop it before it ends, with every process it started, run: '{squire}' stop {agent_id} --runs '{}'",
-        runs_folder.display()
+        "To stop it before it ends, with every process it started, run: '{squire}' stop {agent_id} --runs '{runs_folder}'"
     );
     let how_to_send_it_another_message = tool.takes_more_messages().then(|| {
         format!("To send this agent another message once its report is in, call {} again with {INPUT_THAT_NAMES_AN_EARLIER_AGENT} set to {agent_id}.", tool.name)

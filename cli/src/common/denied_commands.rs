@@ -1,10 +1,15 @@
 use std::collections::HashSet;
 use std::fs;
 use std::io::Read;
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
 use serde_json::{json, Value};
+
+use crate::sys::{
+    as_shell_text, below_home, command_another_shell_runs, home_folder, is_a_path,
+    options_of_a_launcher, path_from_a_shell, program_named_by, runs_without_a_shell,
+    script_file_another_shell_runs,
+};
 
 pub const INPUT_THAT_DENIES_COMMANDS: &str = "deny";
 const WORDS_THAT_SHAPE_A_COMMAND_AND_RUN_NOTHING: [&str; 14] = [
@@ -15,7 +20,6 @@ const SHELLS: [&str; 6] = ["sh", "bash", "zsh", "dash", "ksh", "fish"];
 const SHELL_OPTIONS_WITH_A_VALUE: [&str; 6] = ["-o", "+o", "-O", "+O", "--rcfile", "--init-file"];
 const OPTIONS_OF_FIND_THAT_RUN_A_COMMAND: [&str; 4] = ["-exec", "-execdir", "-ok", "-okdir"];
 const COMMANDS_THAT_RUN_A_SCRIPT_IN_THE_SHELL: [&str; 2] = ["source", "."];
-const ANY_EXECUTE_PERMISSION: u32 = 0o111;
 const BYTES_LOOKED_AT_FOR_A_ZERO_BYTE_THAT_MARKS_A_PROGRAM: usize = 8000;
 
 #[derive(Clone, PartialEq)]
@@ -40,7 +44,7 @@ impl DeniedCommand {
         else {
             return false;
         };
-        if base_name(program_run) != base_name(program)
+        if program_named_by(program_run) != program_named_by(program)
             || !leading_words_are(words_after_the_program, leading_words)
         {
             return false;
@@ -181,10 +185,6 @@ fn with_long_options_split_at_equals(words: &[String]) -> Vec<String> {
         .collect()
 }
 
-fn base_name(program: &str) -> &str {
-    program.rsplit('/').next().unwrap_or(program)
-}
-
 fn words_of(text: &str) -> Vec<String> {
     commands_in(text)
         .into_iter()
@@ -194,11 +194,10 @@ fn words_of(text: &str) -> Vec<String> {
 }
 
 fn resolved(folder: &Path, written: &str) -> PathBuf {
-    let home = || std::env::var_os("HOME").map(PathBuf::from);
-    match (written, written.strip_prefix("~/")) {
-        ("~", _) => home().unwrap_or_default(),
-        (_, Some(under_home)) => home().unwrap_or_default().join(under_home),
-        _ => folder.join(written),
+    match (written, below_home(written)) {
+        ("~", _) => home_folder().unwrap_or_default(),
+        (_, Some(under_home)) => home_folder().unwrap_or_default().join(under_home),
+        _ => folder.join(path_from_a_shell(written)),
     }
 }
 
@@ -221,14 +220,11 @@ impl ProgramsRun {
         }
     }
 
-    fn in_script_file(&mut self, written: &str, folder: &Path, runs_without_a_shell: bool) {
+    fn in_script_file(&mut self, written: &str, folder: &Path, no_shell_is_named: bool) {
         let Ok(file) = fs::canonicalize(resolved(folder, written)) else {
             return;
         };
-        if runs_without_a_shell
-            && !fs::metadata(&file)
-                .is_ok_and(|found| found.permissions().mode() & ANY_EXECUTE_PERMISSION != 0)
-        {
+        if no_shell_is_named && !runs_without_a_shell(&file) {
             return;
         }
         if !self.scripts_read.insert(file.clone()) {
@@ -242,7 +238,7 @@ impl ProgramsRun {
             .then(|| fs::read_to_string(&file).ok())
             .flatten()
         {
-            self.in_script(&text, folder);
+            self.in_script(&as_shell_text(&file, text), folder);
         }
     }
 
@@ -256,7 +252,8 @@ impl ProgramsRun {
             };
             self.runs.push(rest.to_vec());
             let after = &rest[1..];
-            rest = match base_name(first) {
+            let program = program_named_by(first);
+            rest = match program.as_str() {
                 "env" => without_assignments(after_options(after, &["-u", "-C", "-S", "-P"])),
                 "command" => {
                     if after
@@ -313,8 +310,20 @@ impl ProgramsRun {
                     }
                     return;
                 }
-                _ => {
-                    if first.contains('/') {
+                other => {
+                    if let Some(options_with_a_value) = options_of_a_launcher(other) {
+                        rest = after_options(after, options_with_a_value);
+                        continue;
+                    }
+                    if let Some(script) = script_file_another_shell_runs(other, after) {
+                        self.in_script_file(script, folder, false);
+                        return;
+                    }
+                    if let Some(command) = command_another_shell_runs(other, after) {
+                        self.in_script(&command, folder);
+                        return;
+                    }
+                    if is_a_path(first) {
                         self.in_script_file(first, folder, true);
                     }
                     return;

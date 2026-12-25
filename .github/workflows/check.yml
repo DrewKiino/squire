@@ -1,0 +1,23 @@
+name: check
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        system: [macos-15, windows-2025]
+    runs-on: ${{ matrix.system }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Lint
+        run: cargo clippy --locked --all-targets -- -D warnings
+
+      - name: Build
+        run: cargo build --locked

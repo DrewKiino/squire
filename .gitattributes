@@ -1,0 +1,2 @@
+plugin/bin/squire text eol=lf
+plugin/bin/squire.cmd text eol=crlf

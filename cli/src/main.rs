@@ -1,27 +1,21 @@
-mod denied_commands;
-mod launched_agent;
-mod named_skills;
-mod permission_mode_handover;
-mod process_tree;
-mod run_cost;
-mod session_hook;
-mod session_settings;
-mod tools_server;
+mod common;
+mod sys;
 
 use std::path::PathBuf;
 use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
 
-use crate::denied_commands::{commands_denied_in_file, DeniedCommand};
-use crate::launched_agent::{
+use crate::common::denied_commands::{commands_denied_in_file, DeniedCommand};
+use crate::common::launched_agent::{
     report_once_an_agent_ended, stop_an_agent_at_work, watch_an_agent, LAUNCH_WRITER,
 };
-use crate::permission_mode_handover::hand_over_the_permission_mode_of_the_session;
-use crate::session_hook::{
+use crate::common::permission_mode_handover::hand_over_the_permission_mode_of_the_session;
+use crate::common::session_hook::{
     answer_to_a_tool_call_about_to_run, name_in_the_session, refusal_because, WhereTheHookRuns,
 };
-use crate::tools_server::{serve_the_launch_tools, WhoTheToolsServe};
+use crate::common::tools_server::{serve_the_launch_tools, WhoTheToolsServe};
+use crate::sys::{home_folder, keep_own_pipes_from_other_processes, HOME_VARIABLE};
 
 const RUNS_FOLDER_UNDER_HOME: &str = ".squire/runs";
 
@@ -141,6 +135,7 @@ enum Command {
 }
 
 fn main() -> ExitCode {
+    keep_own_pipes_from_other_processes();
     let outcome = match Squire::parse().command {
         Command::Tools {
             runs,
@@ -235,8 +230,8 @@ fn denied_commands_named_by(file: Option<PathBuf>) -> Result<Vec<DeniedCommand>,
 fn runs_folder_or_default(runs_folder: Option<PathBuf>) -> Result<PathBuf, String> {
     match runs_folder {
         Some(runs_folder) => Ok(runs_folder),
-        None => std::env::var_os("HOME")
-            .map(|home| PathBuf::from(home).join(RUNS_FOLDER_UNDER_HOME))
-            .ok_or_else(|| "HOME is not set, so name the folder with --runs".to_owned()),
+        None => home_folder()
+            .map(|home| home.join(RUNS_FOLDER_UNDER_HOME))
+            .ok_or_else(|| format!("{HOME_VARIABLE} is not set, so name the folder with --runs")),
     }
 }

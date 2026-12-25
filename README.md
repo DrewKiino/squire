@@ -32,20 +32,30 @@ Every number comes from [reeve](https://github.com/DrewKiino/reeve), which read 
 
 ## Install
 
-On a Mac with [Claude Code](https://claude.com/claude-code):
+On a Mac or on Windows, with [Claude Code](https://claude.com/claude-code):
 
 ```
 claude plugin install squire --marketplace DrewKiino/squire
 ```
 
-Then turn on updates once: in Claude Code, run `/plugin`, open **Marketplaces**, pick **squire** and turn on auto-update. Claude Code then installs each new release of squire by itself. Start a new session afterwards; the first one downloads squire for your Mac.
+Then turn on updates once: in Claude Code, run `/plugin`, open **Marketplaces**, pick **squire** and turn on auto-update. Claude Code then installs each new release of squire by itself. Start a new session afterwards; the first one downloads squire for your computer.
 
-To build squire yourself instead, you need [Rust](https://rustup.rs), plus `git` and `make`, which a Mac has once you run `xcode-select --install`:
+On Windows, squire needs [Git for Windows](https://git-scm.com/downloads/win), whose Git Bash is the shell its agents run commands in.
+
+To build squire yourself instead, you need [Rust](https://rustup.rs), plus `git` and `make`, which a Mac has once you run `xcode-select --install`. On Windows, run these in Git Bash:
 
 ```
 git clone https://github.com/DrewKiino/squire
 cd squire
 make install
+```
+
+On Windows without `make`, run these in place of `make install`:
+
+```
+cargo build --release
+cp target/release/squire.exe plugin/bin/squire-local.exe
+claude plugin install squire --marketplace "$(pwd -W)"
 ```
 
 To update a build of your own, run `git pull` and `make install` again.

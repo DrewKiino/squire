@@ -1,28 +1,31 @@
 use std::fs;
 use std::io::{BufRead, BufReader, Write};
-use std::os::unix::process::{parent_id, CommandExt};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
 use uuid::Uuid;
 
-use crate::denied_commands::{
+use crate::common::denied_commands::{
     as_recorded, commands_the_caller_denied, with_the_denied_commands_of_the_launching_agent,
     DeniedCommand, INPUT_THAT_DENIES_COMMANDS,
 };
-use crate::named_skills::{
+use crate::common::named_skills::{
     instructions_for_the_agent, names_of, skills_the_caller_named, INPUT_THAT_NAMES_THE_SKILLS,
 };
-use crate::process_tree::stop_with_every_process_it_started;
-use crate::run_cost::list_price_usd_of_a_finished_run;
-use crate::session_hook::{
+use crate::common::run_cost::list_price_usd_of_a_finished_run;
+use crate::common::session_hook::{
     name_in_the_session, TOOLS_OF_CLAUDE_THAT_LAUNCH_AN_AGENT, TOOL_OF_CLAUDE_THAT_RUNS_A_SKILL,
     TOOL_OF_CLAUDE_THAT_RUNS_SHELL_COMMANDS,
 };
-use crate::session_settings::settings_an_agent_in_this_folder_runs_with;
+use crate::common::session_settings::settings_an_agent_in_this_folder_runs_with;
+use crate::sys::{
+    as_a_shell_writes_it, as_claude_names_it, below_home, claude_command, give_the_message,
+    home_folder, path_from_a_shell, start_apart_from_the_session, AgentAtWork, ProcessThatLaunched,
+    HOME_VARIABLE,
+};
 
 const COMPACTS_NEAR_100K_TOKENS_OF_CONTEXT: [(&str, &str); 2] = [
     ("CLAUDE_CODE_AUTO_COMPACT_WINDOW", "200000"),
@@ -359,15 +362,15 @@ pub fn launch(
         "chosen": chosen,
         "launched_by": std::process::id(),
     });
-    let mut watcher = Command::new(std::env::current_exe().map_err(|error| error.to_string())?)
+    let mut watch = Command::new(std::env::current_exe().map_err(|error| error.to_string())?);
+    watch
         .arg("watch")
         .arg("--runs")
         .arg(runs_folder)
-        .process_group(0)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
+        .stderr(Stdio::null());
+    let mut watcher = start_apart_from_the_session(&mut watch)
         .map_err(|error| format!("squire watch cannot be started: {error}"))?;
     let plan_sent = watcher
         .stdin
@@ -415,12 +418,15 @@ fn folders_the_caller_named(arguments: &Value) -> Result<Vec<String>, String> {
         .iter()
         .map(|folder| {
             let written = folder.as_str().map(str::trim).unwrap_or_default();
-            let path = match written.strip_prefix("~/") {
-                Some(under_home) => std::env::var_os("HOME")
-                    .map(|home| PathBuf::from(home).join(under_home))
-                    .ok_or_else(|| format!("HOME is not set, so {written} cannot be found"))?,
-                None => PathBuf::from(written),
-            };
+            let path =
+                match below_home(written) {
+                    Some(under_home) => home_folder()
+                        .map(|home| home.join(under_home))
+                        .ok_or_else(|| {
+                            format!("{HOME_VARIABLE} is not set, so {written} cannot be found")
+                        })?,
+                    None => path_from_a_shell(written),
+                };
             if !path.is_absolute() {
                 return Err(format!(
                     "{INPUT_THAT_NAMES_THE_FOLDERS} takes absolute paths, not {folder}"
@@ -429,7 +435,7 @@ fn folders_the_caller_named(arguments: &Value) -> Result<Vec<String>, String> {
             fs::canonicalize(&path)
                 .ok()
                 .filter(|found| found.is_dir())
-                .map(|found| found.display().to_string())
+                .map(|found| as_claude_names_it(found).display().to_string())
                 .ok_or_else(|| format!("{} is not a folder", path.display()))
         })
         .collect()
@@ -505,10 +511,7 @@ fn chosen_for_a_first_message(
     }
     let built_in_skills = names_of(&skills, true);
     let skills_given_as_text = names_of(&skills, false);
-    let squire = std::env::current_exe()
-        .map_err(|error| error.to_string())?
-        .display()
-        .to_string();
+    let squire = as_a_shell_writes_it(&std::env::current_exe().map_err(|error| error.to_string())?);
     let mut run_without_asking = tools
         .iter()
         .filter(|tool| kind.changes_files || *tool != THE_SHELL)
@@ -575,10 +578,10 @@ fn flag(chosen: &Value, field: &str) -> bool {
 struct WatchedAgent {
     agent_id: String,
     folder_of_its_record: PathBuf,
-    agent: Child,
+    agent: AgentAtWork,
     started: Instant,
     time_limit: Duration,
-    launched_by: u32,
+    launched_by: ProcessThatLaunched,
     list_price_usd_of_its_earlier_messages: Result<f64, String>,
     _taking_a_message: fs::File,
     _locked_until_the_agent_ends: fs::File,
@@ -631,6 +634,7 @@ fn agent_set_to_work(runs_folder: &Path, plan: &Value) -> Result<WatchedAgent, S
         .get("launched_by")
         .and_then(Value::as_u64)
         .and_then(|process_id| u32::try_from(process_id).ok())
+        .map(ProcessThatLaunched::with_id)
         .ok_or("the launch has no launched_by")?;
     if !is_shaped_like_an_id_squire_makes(agent_id) {
         return Err(format!("{agent_id} is not an agent id"));
@@ -698,21 +702,23 @@ fn agent_set_to_work(runs_folder: &Path, plan: &Value) -> Result<WatchedAgent, S
     } else {
         Ok(0.0)
     };
-    let mut claude = Command::new("claude");
+    let mut claude = claude_command();
     claude.arg("-p");
     if is_later_message {
-        claude.arg(text).args(["--resume", agent_id]);
+        give_the_message(&mut claude, text, &record)?;
+        claude.args(["--resume", agent_id]);
     } else {
         let how_it_uses_the_shell = if kind.changes_files {
             ""
         } else {
             HOW_AN_AGENT_THAT_ONLY_READS_USES_THE_SHELL
         };
-        claude
-            .arg(format!(
-                "{text}{HOW_EVERY_AGENT_WORKS}{how_it_uses_the_shell}"
-            ))
-            .args(["--session-id", agent_id]);
+        give_the_message(
+            &mut claude,
+            &format!("{text}{HOW_EVERY_AGENT_WORKS}{how_it_uses_the_shell}"),
+            &record,
+        )?;
+        claude.args(["--session-id", agent_id]);
     }
     match kind.instructions {
         _ if launches_squire_agents => {}
@@ -774,7 +780,7 @@ fn agent_set_to_work(runs_folder: &Path, plan: &Value) -> Result<WatchedAgent, S
         }
         let mut command = format!(
             "'{squire}' hook --tools-start-with {prefix} --runs '{}' --inside-an-agent-squire-launched",
-            runs_folder.display()
+            as_a_shell_writes_it(runs_folder)
         );
         for (flag_of_the_hook, skills) in [
             ("--built-in-skills", &built_in_skills),
@@ -787,7 +793,7 @@ fn agent_set_to_work(runs_folder: &Path, plan: &Value) -> Result<WatchedAgent, S
         if denies_commands {
             command.push_str(&format!(
                 " {FLAG_THAT_NAMES_THE_DENIED_COMMANDS} '{}'",
-                denied_commands_file.display()
+                as_a_shell_writes_it(&denied_commands_file)
             ));
         }
         json!({"matcher": matched.join("|"), "hooks": [{"type": "command", "command": command}]})
@@ -860,14 +866,11 @@ fn agent_set_to_work(runs_folder: &Path, plan: &Value) -> Result<WatchedAgent, S
     claude
         .args(["--output-format", "json"])
         .current_dir(&folder_the_agent_runs_in)
-        .process_group(0)
-        .stdin(Stdio::null())
         .stdout(report_file)
         .stderr(errors_file);
     let started = Instant::now();
-    let agent = claude
-        .spawn()
-        .map_err(|error| format!("claude cannot be started: {error}"))?;
+    let agent =
+        AgentAtWork::start(claude).map_err(|error| format!("claude cannot be started: {error}"))?;
     Ok(WatchedAgent {
         agent_id: agent_id.to_owned(),
         folder_of_its_record: record,
@@ -884,12 +887,7 @@ fn agent_set_to_work(runs_folder: &Path, plan: &Value) -> Result<WatchedAgent, S
 impl WatchedAgent {
     fn until_it_ends(mut self, runs_folder: &Path) -> Result<(), String> {
         let why_it_was_stopped = loop {
-            if self
-                .agent
-                .try_wait()
-                .map_err(|error| error.to_string())?
-                .is_some()
-            {
+            if self.agent.has_ended().map_err(|error| error.to_string())? {
                 break None;
             }
             if self.started.elapsed() > self.time_limit {
@@ -905,7 +903,7 @@ impl WatchedAgent {
             {
                 break Some(WHY_AN_AGENT_STOPPED_ON_REQUEST.to_owned());
             }
-            if parent_id() != self.launched_by {
+            if self.launched_by.has_ended() {
                 break Some(
                     "the agent was stopped because the session that launched it ended".to_owned(),
                 );
@@ -913,8 +911,7 @@ impl WatchedAgent {
             thread::sleep(TIME_BETWEEN_LOOKS_AT_AN_AGENT);
         };
         if let Some(why_it_was_stopped) = &why_it_was_stopped {
-            stop_with_every_process_it_started(self.agent.id());
-            let _ = self.agent.wait();
+            self.agent.stop_with_every_process_it_started();
             let _ = fs::write(
                 self.folder_of_its_record.join(WHAT_CLAUDE_PRINTED_FILE),
                 json!({

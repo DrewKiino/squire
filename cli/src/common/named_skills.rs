@@ -3,7 +3,8 @@ use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 
-use crate::session_settings::plugins_enabled_in_this_folder;
+use crate::common::session_settings::plugins_enabled_in_this_folder;
+use crate::sys::{as_claude_names_it, home_folder, HOME_VARIABLE};
 
 pub const INPUT_THAT_NAMES_THE_SKILLS: &str = "skills";
 const SKILLS_FOLDER_OF_A_FOLDER: &str = ".claude/skills";
@@ -21,7 +22,10 @@ const BETWEEN_A_PLUGIN_AND_ITS_SKILL: char = ':';
 const WHEN_A_SKILL_NEEDS_SOMETHING_YOU_WERE_NOT_GIVEN: &str = "## When a skill needs something you were not given\n\nA skill above that tells you to invoke another skill above with the Skill tool is already given that skill: follow its text where it appears above instead of invoking it. If a skill tells you to use a tool you do not have, or a skill you were not given, or the Skill tool answers that a skill is unknown or refused, stop at once. Do nothing else and do the work no other way. Reply with one line: MISSING: <the tool or skill>.";
 
 pub enum WhereTheSkillIs {
-    OnDisk { folder: PathBuf, instructions: String },
+    OnDisk {
+        folder: PathBuf,
+        instructions: String,
+    },
     BuiltIntoClaude,
 }
 
@@ -170,7 +174,8 @@ fn skill_named(
         });
     };
     let text = fs::read_to_string(&skill_file)
-        .map_err(|error| format!("{} cannot be read: {error}", skill_file.display()))?;
+        .map_err(|error| format!("{} cannot be read: {error}", skill_file.display()))?
+        .replace("\r\n", "\n");
     let (frontmatter, body) = frontmatter_and_body(&text).ok_or_else(|| {
         format!(
             "{} has no frontmatter between --- lines",
@@ -204,9 +209,8 @@ fn skill_named(
 }
 
 fn home() -> Result<PathBuf, String> {
-    std::env::var_os("HOME")
-        .map(PathBuf::from)
-        .ok_or_else(|| "HOME is not set, so squire cannot find your skills".to_owned())
+    home_folder()
+        .ok_or_else(|| format!("{HOME_VARIABLE} is not set, so squire cannot find your skills"))
 }
 
 fn where_the_skill_file_is(name: &str, launch_folder: &Path) -> Result<Option<PathBuf>, String> {
@@ -223,7 +227,7 @@ fn where_the_skill_file_is(name: &str, launch_folder: &Path) -> Result<Option<Pa
                 .join(SKILL_FILE)
         })
         .filter(|skill_file| skill_file.is_file())
-        .filter_map(|skill_file| fs::canonicalize(skill_file).ok())
+        .filter_map(|skill_file| fs::canonicalize(skill_file).ok().map(as_claude_names_it))
         .collect::<Vec<_>>();
     found.dedup();
     match found.as_slice() {

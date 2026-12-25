@@ -1,7 +1,9 @@
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use serde_json::{Map, Value};
+
+use crate::sys::home_folder;
 
 const SETTINGS_OF_THE_PERSON_UNDER_HOME: &str = ".claude/settings.json";
 const SETTINGS_FILES_OF_A_FOLDER: [&str; 2] =
@@ -13,8 +15,8 @@ const PERMISSION_LISTS_THAT_ONLY_TAKE_AWAY: [&str; 2] = ["deny", "ask"];
 const SETTING_THAT_ENABLES_PLUGINS: &str = "enabledPlugins";
 
 fn settings_files_from_widest_to_narrowest(folder: &Path) -> Result<Vec<Value>, String> {
-    let settings_of_the_person = std::env::var_os("HOME")
-        .map(|home| PathBuf::from(home).join(SETTINGS_OF_THE_PERSON_UNDER_HOME));
+    let settings_of_the_person =
+        home_folder().map(|home| home.join(SETTINGS_OF_THE_PERSON_UNDER_HOME));
     let mut settings_files = Vec::new();
     for settings_file in settings_of_the_person.into_iter().chain(
         SETTINGS_FILES_OF_A_FOLDER

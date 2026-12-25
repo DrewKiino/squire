@@ -69,12 +69,14 @@ A later message to an agent keeps the skills, model and effort of its first laun
 
 ```
 make lint
-make build    # target/release/squire
+make build    # target/release/squire, or squire.exe on Windows
 ```
+
+`cli/src/common` holds what squire does on every system. What differs between them is in `cli/src/sys/mac` and `cli/src/sys/win`, which offer the same names, and `cli/src/sys/mod.rs` picks one.
 
 squire uses reeve as a library, taken from reeve's repository at the commit `cli/Cargo.toml` names.
 
-`make plugin` puts the build at `plugin/bin/squire-local`, which the plugin's `bin/squire` runs in place of a download.
+`make plugin` puts the build at `plugin/bin/squire-local`, or `squire-local.exe` on Windows, which the plugin's `bin/squire` runs in place of a download. On Windows, Claude Code starts the tools through `bin/squire.cmd` and Git Bash runs the hook through `bin/squire`; both do the same.
 
 ## Release
 
@@ -82,7 +84,19 @@ squire uses reeve as a library, taken from reeve's repository at the commit `cli
 make release VERSION=0.2.0
 ```
 
-It sets the version in `plugin.json` and `cli/Cargo.toml`, commits, and pushes the tag `v0.2.0`. GitHub then builds squire for Apple silicon and Intel Macs and publishes them as that release. Master is pushed only once the release is out, so Claude Code never offers users a version they can't download. The plugin's `bin/squire` downloads the build matching its own version the first time it runs.
+It sets the version in `plugin.json` and `cli/Cargo.toml`, commits, and pushes the tag `v0.2.0`. GitHub then builds squire for Apple silicon and Intel Macs and for 64-bit Windows, and publishes them as one release. Master is pushed only once the release is out, so Claude Code never offers users a version they can't download. The plugin's `bin/squire` downloads the build matching its own version the first time it runs.
+
+## On Windows
+
+squire does the same on Windows as on a Mac. These parts work differently underneath:
+
+- **Stopping:** each agent runs in a Windows job, which holds every process the agent starts, and stopping the agent ends the job.
+- **The session's end:** `squire watch` holds on to the process that launched it and stops the agent once that process has ended.
+- **The prompt:** `claude` reads it from `message.txt` in the run's folder, because a Windows command line holds at most 32,767 characters.
+- **Paths:** the commands squire prints are written with `/`, for Git Bash. `folders` takes `C:\code`, `C:/code` and `/c/code` alike.
+- **Denied commands:** a program is recognized in any case and with or without `.exe`. A denied command is also refused inside `cmd /c`, `powershell -Command`, a `.bat`, `.cmd` or `.ps1` file, and behind `winpty` and `wsl`.
+
+The user's folder is `USERPROFILE`, so `~/.squire/runs` is `C:\Users\<you>\.squire\runs`.
 
 ## Use
 
@@ -137,6 +151,7 @@ Each launch gets a folder under `~/.squire/runs`, or under `--runs`, named by th
 | `asked.json` | the call's inputs, the folder it was launched from and its time limit, and what squire chose for it: tools, skills, model, effort and the folders it reads |
 | `result.json` | what `claude` printed: the report and the harness's own figures, or why squire stopped the agent |
 | `cost.json` | the seconds the run took, why squire stopped it if it did, and what this message cost at list prices, earlier messages to the same agent left out |
+| `message.txt` | the prompt `claude` read, only on Windows |
 | `stderr.txt` | what `claude` wrote to standard error |
 | `no-mcp-servers.json` | the empty MCP configuration the agent started with |
 | `agents-mcp-server.json` | squire's own server, in place of `no-mcp-servers.json`, for an agent whose skills launch agents |
