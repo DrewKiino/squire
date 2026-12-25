@@ -3,13 +3,17 @@
 lint:
 	cargo clippy --all-targets -- -D warnings
 
+ifeq ($(OS),Windows_NT)
+ENDING := .exe
+endif
+
 build:
 	cargo build --release
 
 plugin: build
 	mkdir -p plugin/bin
-	cp target/release/squire plugin/bin/squire-local.new
-	mv plugin/bin/squire-local.new plugin/bin/squire-local
+	cp target/release/squire$(ENDING) plugin/bin/squire-local.new
+	mv plugin/bin/squire-local.new plugin/bin/squire-local$(ENDING)
 
 install:
 	@command -v cargo >/dev/null || { echo "squire needs Rust. Install it from https://rustup.rs, open a new terminal, then run make install again."; exit 1; }

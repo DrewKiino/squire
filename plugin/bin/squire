@@ -3,8 +3,13 @@ set -eu
 
 bin_folder=$(cd "$(dirname "$0")" && pwd)
 
-if [ -x "$bin_folder/squire-local" ]; then
-  exec "$bin_folder/squire-local" "$@"
+case "$(uname -s)" in
+  MINGW* | MSYS* | CYGWIN*) ending=.exe ;;
+  *) ending= ;;
+esac
+
+if [ -x "$bin_folder/squire-local$ending" ]; then
+  exec "$bin_folder/squire-local$ending" "$@"
 fi
 
 version=$(sed -n 's/.*"version": *"\([^"]*\)".*/\1/p' "$bin_folder/../.claude-plugin/plugin.json")
@@ -12,19 +17,20 @@ version=$(sed -n 's/.*"version": *"\([^"]*\)".*/\1/p' "$bin_folder/../.claude-pl
 case "$(uname -s) $(uname -m)" in
   "Darwin arm64") target=aarch64-apple-darwin ;;
   "Darwin x86_64") target=x86_64-apple-darwin ;;
+  MINGW*\ * | MSYS*\ * | CYGWIN*\ *) target=x86_64-pc-windows-msvc ;;
   *)
     echo "squire has no download for $(uname -s) $(uname -m). Build it from https://github.com/DrewKiino/squire with make install." >&2
     exit 1
     ;;
 esac
 
-program="$bin_folder/squire-$version"
+program="$bin_folder/squire-$version$ending"
 
 if [ ! -x "$program" ]; then
   release="https://github.com/DrewKiino/squire/releases/download/v$version"
   staging=$(mktemp -d "$bin_folder/download.XXXXXX")
-  if curl -fsSL "$release/squire-$target" -o "$staging/squire" \
-    && curl -fsSL "$release/squire-$target.sha256" -o "$staging/squire.sha256" \
+  if curl -fsSL "$release/squire-$target$ending" -o "$staging/squire" \
+    && curl -fsSL "$release/squire-$target$ending.sha256" -o "$staging/squire.sha256" \
     && [ "$(shasum -a 256 "$staging/squire" | cut -d ' ' -f 1)" = "$(cut -d ' ' -f 1 "$staging/squire.sha256")" ]; then
     chmod +x "$staging/squire"
     mv "$staging/squire" "$program"
