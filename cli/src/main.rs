@@ -7,6 +7,10 @@ use std::process::ExitCode;
 use clap::{Parser, Subcommand};
 
 use crate::common::denied_commands::{commands_denied_in_file, DeniedCommand};
+use crate::common::kept_sessions::{
+    keep_a_chat, list_of_the_kept_chats, start_kept_chats, start_the_kept_chats_at_login,
+    stop_keeping_a_chat, SquireFolders,
+};
 use crate::common::launched_agent::{
     report_once_an_agent_ended, stop_an_agent_at_work, watch_an_agent, LAUNCH_WRITER,
 };
@@ -18,6 +22,9 @@ use crate::common::tools_server::{serve_the_launch_tools, WhoTheToolsServe};
 use crate::sys::{home_folder, keep_own_pipes_from_other_processes, HOME_VARIABLE};
 
 const RUNS_FOLDER_UNDER_HOME: &str = ".squire/runs";
+const SQUIRE_FOLDER_UNDER_HOME: &str = ".squire";
+const CLAUDE_FOLDER_UNDER_HOME: &str = ".claude";
+const CLAUDE_FOLDER_VARIABLE: &str = "CLAUDE_CONFIG_DIR";
 
 #[derive(Parser)]
 #[command(
@@ -125,6 +132,13 @@ enum Command {
         denied_commands: Option<PathBuf>,
     },
     #[command(
+        about = "keep Claude Code chats running in the background with Remote Control, and start them again at login"
+    )]
+    Sessions {
+        #[command(subcommand)]
+        command: SessionsCommand,
+    },
+    #[command(
         hide = true,
         about = "start one agent from the launch on standard input and stay with it until it ends, it runs out of time, or the session that launched it ends"
     )]
@@ -132,6 +146,46 @@ enum Command {
         #[arg(long, value_name = "FOLDER")]
         runs: Option<PathBuf>,
     },
+}
+
+#[derive(Subcommand)]
+enum SessionsCommand {
+    #[command(about = "put a chat on the list and start it in the background with Remote Control")]
+    Add {
+        #[arg(
+            value_name = "NAME",
+            help = "what the chat is called on the list and on your phone"
+        )]
+        name: String,
+        #[arg(
+            value_name = "CHAT_ID",
+            help = "the chat's Session ID, which /status shows inside the chat"
+        )]
+        chat_id: String,
+        #[arg(
+            long,
+            value_name = "FOLDER",
+            help = "the folder the chat runs in, one you trusted in Claude Code and not your home folder; the current folder when left out"
+        )]
+        folder: Option<PathBuf>,
+    },
+    #[command(about = "print each kept chat and whether it runs, is stopped or failed to start")]
+    List,
+    #[command(about = "start the kept chats that do not run, each tried once")]
+    Start {
+        #[arg(
+            value_name = "NAME",
+            help = "the one chat to start, all of them when left out"
+        )]
+        name: Option<String>,
+    },
+    #[command(about = "stop a chat and take it off the list; its conversation stays")]
+    Remove {
+        #[arg(value_name = "NAME")]
+        name: String,
+    },
+    #[command(about = "start the kept chats at each login, on a Mac")]
+    Install,
 }
 
 fn main() -> ExitCode {
@@ -158,6 +212,24 @@ fn main() -> ExitCode {
             .map(|report| println!("{report}")),
         Command::Stop { agent_id, runs } => runs_folder_or_default(runs)
             .and_then(|runs_folder| stop_an_agent_at_work(&runs_folder, &agent_id))
+            .map(|what_happened| println!("{what_happened}")),
+        Command::Sessions { command } => squire_folders()
+            .and_then(|folders| match command {
+                SessionsCommand::Add {
+                    name,
+                    chat_id,
+                    folder,
+                } => keep_a_chat(
+                    &folders,
+                    &name,
+                    &chat_id,
+                    &folder.unwrap_or_else(|| PathBuf::from(".")),
+                ),
+                SessionsCommand::List => list_of_the_kept_chats(&folders),
+                SessionsCommand::Start { name } => start_kept_chats(&folders, name.as_deref()),
+                SessionsCommand::Remove { name } => stop_keeping_a_chat(&folders, &name),
+                SessionsCommand::Install => start_the_kept_chats_at_login(&folders),
+            })
             .map(|what_happened| println!("{what_happened}")),
         Command::Watch { runs } => {
             runs_folder_or_default(runs).and_then(|runs_folder| watch_an_agent(&runs_folder))
@@ -219,6 +291,15 @@ fn main() -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+fn squire_folders() -> Result<SquireFolders, String> {
+    let home = home_folder().ok_or_else(|| format!("{HOME_VARIABLE} is not set"))?;
+    Ok(SquireFolders {
+        squire: home.join(SQUIRE_FOLDER_UNDER_HOME),
+        claude: std::env::var_os(CLAUDE_FOLDER_VARIABLE)
+            .map_or_else(|| home.join(CLAUDE_FOLDER_UNDER_HOME), PathBuf::from),
+    })
 }
 
 fn denied_commands_named_by(file: Option<PathBuf>) -> Result<Vec<DeniedCommand>, String> {

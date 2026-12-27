@@ -1,4 +1,5 @@
 pub mod denied_commands;
+pub mod kept_sessions;
 pub mod launched_agent;
 mod named_skills;
 pub mod permission_mode_handover;
