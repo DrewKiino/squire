@@ -81,6 +81,32 @@ A call can name `skills` for the agent to run. A skill on disk reaches the agent
 
 Every launch returns as soon as the agent starts, and `squire report AGENT_ID` prints its report when it ends. `squire stop AGENT_ID` stops it sooner, with every process it started. A builder or spiker can be sent more messages.
 
+## Keep chats running
+
+Squire can also keep whole Claude Code chats running in the background, reachable from claude.ai and the Claude app through Remote Control, and start them again when your Mac restarts.
+
+```
+squire sessions add kiln CHAT_ID --folder ~/projects
+squire sessions list
+squire sessions start kiln
+squire sessions remove kiln
+squire sessions install
+```
+
+`CHAT_ID` is the Session ID that `/status` shows inside the chat. The chat keeps its history and the memory of the folder it was started in.
+
+1. Pick the folder the chat will run in. Open `claude` there once and trust it. Claude Code never remembers trust for your home folder, so pick another one.
+2. Close the chat in every other window.
+3. Run `squire sessions add`.
+4. Pin the chat: run `claude agents`, select it and press Ctrl+T. Claude Code can stop an unpinned chat after about an hour without use.
+5. Run `squire sessions install` once. It copies squire to `~/.squire/bin/squire` and adds a login entry to `~/Library/LaunchAgents`, on a Mac only. Run it again after you update squire.
+
+At login squire tries each chat once. `list` shows a chat that failed, with the reason, and `start` tries it again. A chat comes back waiting for your message; work it was doing when the Mac went down does not continue.
+
+Inside Claude Code, `squire` is already a command its shell knows. In your own terminal, use `~/.squire/bin/squire` after `install`.
+
+To stop starting chats at login, delete `~/Library/LaunchAgents/com.github.drewkiino.squire.sessions.plist`.
+
 ## More
 
 [How squire works](docs/how-squire-works.md): each kind's tools and limits, the hook, using squire without the plugin, and what each run leaves on disk.
