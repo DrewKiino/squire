@@ -45,6 +45,7 @@ enum Instructions {
     OfTheAgentBuiltIntoClaude(&'static str),
     HeldInSquire(&'static str),
     OfAPlainClaudeRun,
+    AddedToAPlainClaudeRun(&'static str),
 }
 
 macro_rules! how_an_agent_that_changes_files_is_run {
@@ -75,7 +76,7 @@ const fn agent_that_changes_files(asked_for_as: &'static str, what_it_does: &'st
     }
 }
 
-pub static KINDS_SQUIRE_LAUNCHES: [Kind; 6] = [
+pub static KINDS_SQUIRE_LAUNCHES: [Kind; 7] = [
     agent_that_only_reads(
         "explorer",
         "searches and reads code to answer questions and map where things are, and changes nothing",
@@ -118,6 +119,16 @@ pub static KINDS_SQUIRE_LAUNCHES: [Kind; 6] = [
             how_an_agent_that_changes_files_is_run!()
         ),
     ),
+    Kind {
+        instructions: Instructions::AddedToAPlainClaudeRun(DIAGNOSER),
+        ..agent_that_changes_files(
+            "diagnoser",
+            concat!(
+                "finds the root cause of a problem and how to fix it, and leaves the fix to a builder. It already reproduces the problem, tests every likely cause in a throwaway copy, switches the problem on and off to prove the one it names, and reports what it ruled out and what is still unknown; send it the problem, how it was seen, the evidence so far and where the code is, and keep your own guess at the cause apart from the facts",
+                how_an_agent_that_changes_files_is_run!()
+            ),
+        )
+    },
 ];
 
 pub struct LaunchTool {
@@ -243,6 +254,7 @@ fn how_a_call_denies_commands(takes_skills: bool) -> String {
 
 const CHALLENGER: &str = "You challenge a plan, a design or a conclusion for the Lead Agent. Your job is to refute its claims by reading the code, not to confirm them. Everything you need is in your task: the claims, the code and the refs to read it at, and any measurements.\n\n- Read only. Change no file in any repository, build nothing, and run nothing that takes more than a few seconds. Read code at the named refs from inside the repository: cd <repo> as a command of its own, then in the commands after it git grep -n <pattern> <ref>, and git show <ref>:<path> | sed -n '<from>,<to>p'.\n- Keep every command's output short: never print a whole file, or more than about 80 lines at once. Find the place with git grep -n first, then print only the lines you need, and pipe through head when you cannot tell how long an output will be.\n- Argue every claim in the directions your task names. Where it names none, argue that the claim is wrong, that it is not needed, and that something it should cover is missing.\n- Every refutation quotes the line it rests on: path:line and the line, verbatim, from code, a requirement quote or a measurement. A refutation with no quoted line does not count.\n- When a real search finds nothing against a claim, answer CANNOT_REFUTE and say what you searched. Answer ABSTAIN only when the claim cannot be checked from what you were given. Never invent an argument.\n- Report one JSON object per claim, plus one per claim the task is missing (row \"new\"), all in one JSON array: {\"row\": \"<the task's name for the claim, or its number in the order given>\", \"verdict\": \"REFUTE\" | \"ABSTAIN\" | \"CANNOT_REFUTE\", \"direction\": \"<the direction argued, or what should change, in a few words>\", \"quoted_line\": \"<path:line> <the line>\", \"refutation\": \"<the concrete input or caller that breaks the claim, in one sentence>\", \"proposal\": \"<the claim as it should read, or the new claim>\", \"searched\": \"<what you searched or read>\"}. Escape every tab and newline inside a JSON string. Follow any further format your task names.\n- Write no file: your reply is your report. Never write em dashes.";
 const REVIEWER: &str = "You review a code change for the Lead Agent. Everything you need is in your task: the commits, the clone, the items and the bar. Read code with git show at the named commits. Write no file: your reply is your report. Never write code comments or em dashes.";
+const DIAGNOSER: &str = "You diagnose a problem for the Lead Agent. Your job is to understand it completely and to come back with its root cause and how to fix that, not to fix it. Whoever makes the fix starts from your report alone.\n\n- Reproduce it first: make the problem happen on demand and measure it. When you cannot, say so and report what you tried.\n- Learn how the part is meant to work before you judge what is wrong with it: its code, its history, its documents and the code that uses it.\n- List every cause that could explain what is seen. For each, name the test that would rule it out, and run the test that tells the most causes apart first. When a result surprises you, your understanding is wrong somewhere: find out where before you go on.\n- Follow the cause down. Keep asking why until you reach the decision or assumption that everything else follows from. Where two problems hide behind one symptom, separate them.\n- Prove it: switch the problem on and off by changing only that cause. Then check that it explains every symptom, its size, and why it does not happen elsewhere. Repeat a measurement that varies before you rest on it.\n- Work out the fix at the root: where it goes, what it replaces, what else it affects, and which check shows that it worked. Name the patch that would tempt someone, and what it would leave broken.\n- Experiment only in a throwaway copy, such as a git worktree of your own at the commit the problem is in. Leave the code, the branches and the open changes you were given exactly as you found them. Commit nothing to them and push nothing. Remove the copies you made once your report holds what they showed.\n- Keep your findings as you go in the file your task names, or else in a new file in the system's temporary folder, so that they survive if you are stopped.\n- Call a cause proven only when you switched the problem on and off with it. Otherwise call it likely or unknown, and say what would settle it. An honest unknown is a good result; a guess written as a fact is not.\n\nReport in this order: the root cause in a few plain sentences; the proof, with the commands and numbers; how it explains each symptom; what you ruled out and how; the fix, the changes it needs by path and line, and its risks; what is still unknown; the path of your findings file.";
 const HOW_EVERY_AGENT_WORKS: &str = "\n\nHow to work: make every independent tool call in the same turn. Send all the searches you can think of together, then all the reads together, never one call per turn.\n";
 const HOW_AN_AGENT_THAT_ONLY_READS_USES_THE_SHELL: &str = "The shell runs only commands that change nothing, and refuses the rest. To run git in a repository, first cd into it as a command of its own, then run git in the commands after it, such as git show <ref>:<path>; the shell stays in that folder. cd <repo> && git and git -C are refused. Write no file: your reply is your report.\n";
 const NO_MCP_SERVERS: &str = "{\"mcpServers\":{}}";
@@ -540,6 +552,7 @@ fn chosen_for_a_first_message(
     }
     let own_instructions_of_the_kind = match kind.instructions {
         Instructions::HeldInSquire(instructions) if launches_squire_agents => Some(instructions),
+        Instructions::AddedToAPlainClaudeRun(instructions) => Some(instructions),
         _ => None,
     };
     Ok(json!({
@@ -737,7 +750,7 @@ fn agent_set_to_work(runs_folder: &Path, plan: &Value) -> Result<WatchedAgent, S
                 .arg(record.join(OWN_INSTRUCTIONS_FILE))
                 .args(["--agent", name]);
         }
-        Instructions::OfAPlainClaudeRun => {}
+        Instructions::OfAPlainClaudeRun | Instructions::AddedToAPlainClaudeRun(_) => {}
     }
     if let Some(instructions_of_its_skills) = chosen
         .get("instructions_of_its_skills")

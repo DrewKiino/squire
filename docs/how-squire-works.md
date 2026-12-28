@@ -2,7 +2,7 @@
 
 ## What it launches
 
-Two tools, six kinds named by the job. `launch_reader` launches the four kinds that only read, and `launch_writer` the two that change files. A kind asked of the other tool, or any other `subagent_type`, is refused by name.
+Two tools, seven kinds named by the job. `launch_reader` launches the four kinds that only read, and `launch_writer` the three that change files. A kind asked of the other tool, or any other `subagent_type`, is refused by name.
 
 | Kind | What it does | Tools | Instructions |
 |---|---|---|---|
@@ -12,8 +12,9 @@ Two tools, six kinds named by the job. `launch_reader` launches the four kinds t
 | `simplifier` | reviews a change for code that could be simpler, reused, more efficient or at a better altitude | Bash, Read, Grep, Glob | the Explore agent built into `claude` |
 | `builder` | carries out a build step: writes code, runs builds and commits | Bash, Read, Edit, Write, Grep, Glob | those of a plain `claude` run |
 | `spiker` | builds something throwaway to answer one question, runs it and reports what it found | Bash, Read, Edit, Write, Grep, Glob | those of a plain `claude` run |
+| `diagnoser` | finds the root cause of a problem and how to fix it, and leaves the fix to a builder | Bash, Read, Edit, Write, Grep, Glob | those of a plain `claude` run, with its own, held in squire, added |
 
-`explorer` and `simplifier` are the same agent under two names, and so are `builder` and `spiker`. Instructions of their own for each are added only once measured against the agent they replace.
+`explorer` and `simplifier` are the same agent under two names, and so are `builder` and `spiker`. Instructions of their own for each are added only once measured against the agent they replace. The `diagnoser` has instructions of its own that are not measured against a `spiker` yet. They tell it to work in a throwaway copy and to leave the fix to others; squire does not enforce either.
 
 Every agent:
 
@@ -31,7 +32,7 @@ Every launch returns as soon as the agent is at work, with the agent's id, the c
 
 An agent launched with `launch_reader` starts with no memory, writes no file, and its reply is its report. Its Bash runs only the commands `claude` itself counts as changing nothing, such as `git show`, `git grep`, `grep`, `rg`, `ls` and `sed -n`, and refuses the rest, `git -C` and `cd <repo> && git` included; squire tells it to `cd` into the repository as a command of its own and run git in the commands after it. It always runs in `claude`'s default permission mode, whatever mode the session is in, so it reads only the folder it was launched from and the folders the call names in `folders`: absolute paths, such as another clone or worktree, which squire passes to `claude` with `--add-dir`. A folder that does not exist refuses the launch.
 
-A `builder` or `spiker` differs in five ways:
+A `builder`, `spiker` or `diagnoser` differs in five ways:
 
 - It holds the memory index of the folder it runs in, which `claude` loads by itself.
 - It runs the `PreToolUse` and `PostToolUse` hooks of `~/.claude/settings.json` and of the folder's `.claude/settings.json` and `.claude/settings.local.json`.
@@ -39,7 +40,7 @@ A `builder` or `spiker` differs in five ways:
 - It can be sent more messages. A later call with the agent's id as `continue_agent`, the same `subagent_type` and a `prompt` sends the same agent that prompt, with everything it read and did still in view. One agent works on one message at a time: a second message sent before the first has ended is refused.
 - It compacts its context at about 100K tokens instead of `claude`'s normal limit, through `CLAUDE_CODE_AUTO_COMPACT_WINDOW=200000` and `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE=50`.
 
-A `builder` or `spiker` has no MCP tools and no web tools, and skills and agents of its own only when the call names skills that need them.
+A `builder`, `spiker` or `diagnoser` has no MCP tools and no web tools, and skills and agents of its own only when the call names skills that need them.
 
 The measurements behind each kind are in [reeve's tests](https://github.com/DrewKiino/reeve/blob/master/docs/tests.md): the seventh to ninth tests for the Explore reader behind `explorer` and `simplifier`, the tenth for `reviewer`, the eleventh for the coder behind `builder` and `spiker`, the twelfth for `challenger`, the fourteenth for the compaction limit of `builder` and `spiker`.
 
@@ -155,9 +156,9 @@ Each launch gets a folder under `~/.squire/runs`, or under `--runs`, named by th
 | `stderr.txt` | what `claude` wrote to standard error |
 | `no-mcp-servers.json` | the empty MCP configuration the agent started with |
 | `agents-mcp-server.json` | squire's own server, in place of `no-mcp-servers.json`, for an agent whose skills launch agents |
-| `skills.md` | the named skills' text and the rule that stops the agent, only when the call names skills |
+| `skills.md` | the instructions added to a plain `claude` run: a `diagnoser`'s own, and when the call names skills, their text and the rule that stops the agent |
 | `own-instructions.json` | the kind's instructions, for a kind not built into `claude` |
-| `settings.json` | the model, effort and permission rules the agent ran with, the hooks a `builder` or `spiker` ran with, and squire's own hook when the agent runs built-in skills or launches agents |
+| `settings.json` | the model, effort and permission rules the agent ran with, the hooks a `builder`, `spiker` or `diagnoser` ran with, and squire's own hook when the agent runs built-in skills or launches agents |
 | `at-work.lock` | nothing; squire holds a lock on it while the agent works, which is what `squire report` waits on |
 | `stop-asked` | nothing, and only once `squire stop` asked for the agent to be stopped |
 | `taking-a-message.lock` | nothing, and only in the agent's own folder; squire holds a lock on it while the agent works on a message, so a second message is refused, from any session |

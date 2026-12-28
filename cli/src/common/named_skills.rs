@@ -101,7 +101,7 @@ pub fn instructions_for_the_agent(
     own_instructions_of_the_kind: Option<&str>,
 ) -> Option<String> {
     if skills.is_empty() {
-        return None;
+        return own_instructions_of_the_kind.map(str::to_owned);
     }
     let mut parts = own_instructions_of_the_kind
         .map(str::to_owned)
