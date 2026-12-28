@@ -74,12 +74,13 @@ Ask Claude Code for agents the way you already do. When it reaches for its built
 | `launch_reader` | `simplifier` | looks for code that could be simpler or reused |
 | `launch_writer` | `builder` | writes code, runs builds and commits |
 | `launch_writer` | `spiker` | builds something throwaway to answer one question |
+| `launch_writer` | `diagnoser` | finds the root cause of a problem and how to fix it, and leaves the fix to a builder |
 
 A reader's shell runs only commands that change nothing, in the session's folder and the folders the call names in `folders`. Every agent keeps your `deny` and `ask` permission rules, and is stopped after its time limit (an hour for readers, four hours for writers, unless the call sets `time_limit_minutes`) or when your session ends.
 
 A call can name `skills` for the agent to run. A skill on disk reaches the agent as its text, and a skill built into Claude Code runs through its Skill tool. A skill whose SKILL.md has an `allowed-tools` line takes its tools from it; for every other skill the call lists them. A skill that launches agents launches squire agents. A skill that needs an MCP tool or asks questions is refused.
 
-Every launch returns as soon as the agent starts, and `squire report AGENT_ID` prints its report when it ends. `squire stop AGENT_ID` stops it sooner, with every process it started. A builder or spiker can be sent more messages.
+Every launch returns as soon as the agent starts, and `squire report AGENT_ID` prints its report when it ends. `squire stop AGENT_ID` stops it sooner, with every process it started. A builder, spiker or diagnoser can be sent more messages.
 
 ## Keep chats running
 
