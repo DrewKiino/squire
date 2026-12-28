@@ -134,19 +134,16 @@ pub static KINDS_SQUIRE_LAUNCHES: [Kind; 7] = [
 pub struct LaunchTool {
     pub name: &'static str,
     launches_kinds_that_change_files: bool,
-    default_time_limit_minutes: u64,
 }
 
 pub static LAUNCH_READER: LaunchTool = LaunchTool {
     name: "launch_reader",
     launches_kinds_that_change_files: false,
-    default_time_limit_minutes: 60,
 };
 
 pub static LAUNCH_WRITER: LaunchTool = LaunchTool {
     name: "launch_writer",
     launches_kinds_that_change_files: true,
-    default_time_limit_minutes: 240,
 };
 
 pub static LAUNCH_TOOLS: [&LaunchTool; 2] = [&LAUNCH_READER, &LAUNCH_WRITER];
@@ -175,19 +172,14 @@ impl LaunchTool {
         self.kinds().map(|kind| kind.asked_for_as).collect()
     }
 
-    pub fn default_time_limit_minutes(&self) -> u64 {
-        self.default_time_limit_minutes
-    }
-
     pub fn what_it_is_for(&self, takes_skills: bool) -> String {
         let what_each_kind_does = self
             .kinds()
             .map(|kind| format!("{} {}.", kind.asked_for_as, kind.what_it_does))
             .collect::<Vec<_>>()
             .join(" ");
-        let default_minutes = self.default_time_limit_minutes;
         let returns_at_once = "Every call returns as soon as the agent is at work, with its id, the command that returns its report when it ends, and the command that stops it.";
-        let stopped = format!("The agent is stopped after {INPUT_THAT_SETS_THE_TIME_LIMIT}, {default_minutes} when left out, and when this session ends.");
+        let stopped = format!("The agent is stopped after {INPUT_THAT_SETS_THE_TIME_LIMIT}, {DEFAULT_TIME_LIMIT_MINUTES} when left out, and when this session ends.");
         let together = "Agents that do not depend on each other can be launched in the same turn and run at the same time.";
         let folders = format!("The agent reads this session's folder; {INPUT_THAT_NAMES_THE_FOLDERS} names every other folder it reads or runs git in, such as another clone or worktree, each an absolute path.");
         let skills = if takes_skills {
@@ -206,6 +198,7 @@ impl LaunchTool {
 
 pub const INPUT_THAT_NAMES_AN_EARLIER_AGENT: &str = "continue_agent";
 pub const INPUT_THAT_SETS_THE_TIME_LIMIT: &str = "time_limit_minutes";
+pub const DEFAULT_TIME_LIMIT_MINUTES: u64 = 60;
 pub const INPUT_THAT_NAMES_THE_FOLDERS: &str = "folders";
 pub const INPUT_THAT_SETS_THE_MODEL: &str = "model";
 pub const INPUT_THAT_SETS_THE_EFFORT: &str = "effort";
@@ -316,7 +309,7 @@ pub fn launch(
         ));
     }
     let time_limit_minutes = match arguments.get(INPUT_THAT_SETS_THE_TIME_LIMIT) {
-        None | Some(Value::Null) => tool.default_time_limit_minutes,
+        None | Some(Value::Null) => DEFAULT_TIME_LIMIT_MINUTES,
         Some(minutes) => minutes
             .as_u64()
             .filter(|minutes| *minutes > 0)

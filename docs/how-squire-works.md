@@ -22,7 +22,7 @@ Every agent:
 - runs on `model` and `effort` when the call sets them, and otherwise on the model and effort your Claude Code settings choose: `model`, `effortLevel` and `modelSettings` from `~/.claude/settings.json`, then the folder's `.claude/settings.json` and `.claude/settings.local.json`, the narrower file winning
 - keeps every `permissions.deny` and `permissions.ask` rule of those three files. With nobody to ask, an `ask` rule refuses the call. `permissions.allow` rules are not carried over
 - runs in the folder the session runs in
-- is stopped after `time_limit_minutes`, 60 for `launch_reader` and 240 for `launch_writer` when the call leaves it out, and when the session that launched it ends. Stopping it stops every process it started
+- is stopped after `time_limit_minutes`, 60 when the call leaves it out, and when the session that launched it ends. Stopping it stops every process it started
 
 A settings file that cannot be read as JSON refuses the launch.
 

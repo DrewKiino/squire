@@ -7,9 +7,9 @@ use serde_json::{json, Value};
 
 use crate::common::denied_commands::{DeniedCommand, INPUT_THAT_DENIES_COMMANDS};
 use crate::common::launched_agent::{
-    launch, LaunchTool, EFFORTS_CLAUDE_TAKES, INPUT_THAT_NAMES_AN_EARLIER_AGENT,
-    INPUT_THAT_NAMES_THE_FOLDERS, INPUT_THAT_SETS_THE_EFFORT, INPUT_THAT_SETS_THE_MODEL,
-    INPUT_THAT_SETS_THE_TIME_LIMIT, LAUNCH_TOOLS,
+    launch, LaunchTool, DEFAULT_TIME_LIMIT_MINUTES, EFFORTS_CLAUDE_TAKES,
+    INPUT_THAT_NAMES_AN_EARLIER_AGENT, INPUT_THAT_NAMES_THE_FOLDERS, INPUT_THAT_SETS_THE_EFFORT,
+    INPUT_THAT_SETS_THE_MODEL, INPUT_THAT_SETS_THE_TIME_LIMIT, LAUNCH_TOOLS,
 };
 use crate::common::named_skills::INPUT_THAT_NAMES_THE_SKILLS;
 use crate::common::permission_mode_handover::permission_mode_handed_over_for_this_call;
@@ -185,7 +185,7 @@ fn description_of(tool: &LaunchTool, who: &WhoTheToolsServe) -> Value {
         "description": {"type": "string", "description": "A short (3-5 word) description of the task"},
         "prompt": {"type": "string", "description": "The task for the agent to perform"},
         "subagent_type": {"type": "string", "enum": tool.kind_names(), "description": "The kind of agent to launch"},
-        INPUT_THAT_SETS_THE_TIME_LIMIT: {"type": "integer", "minimum": 1, "description": format!("Minutes after which the agent is stopped, {} when left out", tool.default_time_limit_minutes())},
+        INPUT_THAT_SETS_THE_TIME_LIMIT: {"type": "integer", "minimum": 1, "description": format!("Minutes after which the agent is stopped, {DEFAULT_TIME_LIMIT_MINUTES} when left out")},
         INPUT_THAT_SETS_THE_MODEL: {"type": "string", "description": "The agent's model, such as sonnet or opus; your Claude Code settings choose when left out"},
         INPUT_THAT_SETS_THE_EFFORT: {"type": "string", "enum": EFFORTS_CLAUDE_TAKES, "description": "The agent's effort; your Claude Code settings choose when left out"},
     });
