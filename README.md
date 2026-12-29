@@ -72,7 +72,7 @@ Ask Claude Code for agents the way you already do. When it reaches for its built
 | `launch_reader` | `challenger` | argues against a plan, checking each claim against the code |
 | `launch_reader` | `reviewer` | reviews a code change for faults |
 | `launch_reader` | `simplifier` | looks for code that could be simpler or reused |
-| `launch_writer` | `builder` | writes code, runs builds and commits |
+| `launch_writer` | `builder` | writes code, proves it with a small test and makes one commit |
 | `launch_writer` | `spiker` | builds something throwaway to answer one question |
 | `launch_writer` | `diagnoser` | finds the root cause of a problem and how to fix it, and leaves the fix to a builder |
 
