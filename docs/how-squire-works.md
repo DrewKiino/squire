@@ -6,7 +6,7 @@ Two tools, seven kinds named by the job. `launch_reader` launches the four kinds
 
 | Kind | What it does | Tools | Instructions |
 |---|---|---|---|
-| `explorer` | searches and reads code to answer questions and map where things are | Bash, Read, Grep, Glob | the Explore agent built into `claude` |
+| `explorer` | searches and reads code to answer questions and map where things are; why something fails or is slow is a job for a `diagnoser` | Bash, Read, Grep, Glob | the Explore agent built into `claude` |
 | `challenger` | argues against a plan or a conclusion, checking each of its claims against the code | Bash, Read, Grep, Glob | its own, held in squire |
 | `reviewer` | reviews a code change for faults from the task handed to it | Bash, Read | its own, held in squire |
 | `simplifier` | reviews a change for code that could be simpler, reused, more efficient or at a better altitude | Bash, Read, Grep, Glob | the Explore agent built into `claude` |

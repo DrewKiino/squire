@@ -79,7 +79,7 @@ const fn agent_that_changes_files(asked_for_as: &'static str, what_it_does: &'st
 pub static KINDS_SQUIRE_LAUNCHES: [Kind; 7] = [
     agent_that_only_reads(
         "explorer",
-        "searches and reads code to answer questions and map where things are, and changes nothing",
+        "searches and reads code to answer questions and map where things are, and changes nothing. It reports what the code does; to find out why something fails or is slow, launch a diagnoser with launch_writer instead",
     ),
     Kind {
         asked_for_as: "challenger",

@@ -68,7 +68,7 @@ Ask Claude Code for agents the way you already do. When it reaches for its built
 
 | Tool | Kind | Job |
 |---|---|---|
-| `launch_reader` | `explorer` | searches and reads code to answer questions |
+| `launch_reader` | `explorer` | searches and reads code to answer questions; why something fails or is slow is a job for a `diagnoser` |
 | `launch_reader` | `challenger` | argues against a plan, checking each claim against the code |
 | `launch_reader` | `reviewer` | reviews a code change for faults |
 | `launch_reader` | `simplifier` | looks for code that could be simpler or reused |
