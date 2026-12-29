@@ -108,6 +108,10 @@ Inside Claude Code, `squire` is already a command its shell knows. In your own t
 
 To stop starting chats at login, delete `~/Library/LaunchAgents/com.github.drewkiino.squire.sessions.plist`.
 
+## What it keeps on your computer
+
+Squire works out what each agent cost with [reeve](https://github.com/DrewKiino/reeve), which is built in. Reeve keeps the full text of each agent's transcript in `~/.reeve/reeve.sqlite`, with the keys and passwords it recognises removed. The file stays on your computer and grows as you launch agents. If you also use reeve yourself, it is the same file.
+
 ## More
 
 [How squire works](docs/how-squire-works.md): each kind's tools and limits, the hook, using squire without the plugin, and what each run leaves on disk.
