@@ -607,7 +607,7 @@ pub fn watch_an_agent(runs_folder: &Path) -> Result<(), String> {
     match agent_set_to_work(runs_folder, &plan) {
         Ok(watched) => {
             say(WHAT_THE_WATCHER_SAYS_ONCE_THE_AGENT_IS_AT_WORK);
-            watched.until_it_ends(runs_folder)
+            watched.until_it_ends()
         }
         Err(why_not) => {
             say(&why_not);
@@ -704,7 +704,7 @@ fn agent_set_to_work(runs_folder: &Path, plan: &Value) -> Result<WatchedAgent, S
     let errors_file =
         fs::File::create(record.join("stderr.txt")).map_err(|error| error.to_string())?;
     let list_price_usd_of_its_earlier_messages = if is_later_message {
-        match list_price_usd_of_a_finished_run(runs_folder, agent_id) {
+        match list_price_usd_of_a_finished_run(agent_id) {
             Ok(Some(list_price_usd)) => Ok(list_price_usd),
             Ok(None) => Err("its earlier messages have no list price".to_owned()),
             Err(why_not) => Err(why_not),
@@ -895,7 +895,7 @@ fn agent_set_to_work(runs_folder: &Path, plan: &Value) -> Result<WatchedAgent, S
 }
 
 impl WatchedAgent {
-    fn until_it_ends(mut self, runs_folder: &Path) -> Result<(), String> {
+    fn until_it_ends(mut self) -> Result<(), String> {
         let why_it_was_stopped = loop {
             if self.agent.has_ended().map_err(|error| error.to_string())? {
                 break None;
@@ -932,7 +932,7 @@ impl WatchedAgent {
             );
         }
         let cost = match (
-            list_price_usd_of_a_finished_run(runs_folder, &self.agent_id),
+            list_price_usd_of_a_finished_run(&self.agent_id),
             &self.list_price_usd_of_its_earlier_messages,
         ) {
             (Ok(Some(list_price_usd_of_every_message)), Ok(list_price_usd_of_earlier_messages)) => {
