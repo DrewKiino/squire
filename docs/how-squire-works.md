@@ -10,11 +10,11 @@ Two tools, seven kinds named by the job. `launch_reader` launches the four kinds
 | `challenger` | argues against a plan or a conclusion, checking each of its claims against the code | Bash, Read, Grep, Glob | its own, held in squire |
 | `reviewer` | reviews a code change for faults from the task handed to it | Bash, Read | its own, held in squire |
 | `simplifier` | reviews a change for code that could be simpler, reused, more efficient or at a better altitude | Bash, Read, Grep, Glob | the Explore agent built into `claude` |
-| `builder` | carries out a build step: writes code, runs builds and commits | Bash, Read, Edit, Write, Grep, Glob | those of a plain `claude` run |
+| `builder` | carries out one build task: writes code, proves it with a small test, makes one commit and names the test suites that are left to run | Bash, Read, Edit, Write, Grep, Glob | those of a plain `claude` run, with its own, held in squire, added |
 | `spiker` | builds something throwaway to answer one question, runs it and reports what it found | Bash, Read, Edit, Write, Grep, Glob | those of a plain `claude` run |
 | `diagnoser` | finds the root cause of a problem and how to fix it, and leaves the fix to a builder | Bash, Read, Edit, Write, Grep, Glob | those of a plain `claude` run, with its own, held in squire, added |
 
-`explorer` and `simplifier` are the same agent under two names, and so are `builder` and `spiker`. Instructions of their own for each are added only once measured against the agent they replace. The `diagnoser` has instructions of its own that are not measured against a `spiker` yet. They tell it to work in a throwaway copy and to leave the fix to others; squire does not enforce either.
+`explorer` and `simplifier` are the same agent under two names. Instructions of their own for each are added only once measured against the agent they replace. The `diagnoser` has instructions of its own that are not measured against a `spiker` yet. They tell it to work in a throwaway copy and to leave the fix to others; squire does not enforce either. The `builder` has instructions of its own that were measured on past bugs, twice against a plain `claude` run. They tell it to make only the change the task asks for, to run only its own test and the few that go through the changed lines, and to make one commit; squire does not enforce these either.
 
 Every agent:
 
