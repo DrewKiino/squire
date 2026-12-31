@@ -1,3 +1,4 @@
 target/
 plugin/bin/squire-*
 plugin/bin/download.*
+.lab/
