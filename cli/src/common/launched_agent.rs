@@ -39,7 +39,6 @@ pub struct Kind {
     instructions: Instructions,
     tools: &'static [&'static str],
     runs_the_tool_hooks_of_a_session: bool,
-    model_when_left_out: Option<&'static str>,
 }
 
 enum Instructions {
@@ -63,7 +62,6 @@ const fn agent_that_only_reads(asked_for_as: &'static str, what_it_does: &'stati
         instructions: Instructions::OfTheAgentBuiltIntoClaude("Explore"),
         tools: &TOOLS_AN_AGENT_THAT_ONLY_READS_MAY_HAVE,
         runs_the_tool_hooks_of_a_session: false,
-        model_when_left_out: None,
     }
 }
 
@@ -75,7 +73,6 @@ const fn agent_that_changes_files(asked_for_as: &'static str, what_it_does: &'st
         instructions: Instructions::OfAPlainClaudeRun,
         tools: &TOOLS_AN_AGENT_THAT_CHANGES_FILES_HAS,
         runs_the_tool_hooks_of_a_session: true,
-        model_when_left_out: None,
     }
 }
 
@@ -93,7 +90,6 @@ pub static KINDS_SQUIRE_LAUNCHES: [Kind; 7] = [
         ),
         tools: &TOOLS_AN_AGENT_THAT_ONLY_READS_MAY_HAVE,
         runs_the_tool_hooks_of_a_session: false,
-        model_when_left_out: None,
     },
     Kind {
         asked_for_as: "reviewer",
@@ -104,7 +100,6 @@ pub static KINDS_SQUIRE_LAUNCHES: [Kind; 7] = [
         ),
         tools: &["Bash", "Read"],
         runs_the_tool_hooks_of_a_session: false,
-        model_when_left_out: None,
     },
     Kind {
         instructions: Instructions::HeldInSquire(SIMPLIFIER),
@@ -115,11 +110,10 @@ pub static KINDS_SQUIRE_LAUNCHES: [Kind; 7] = [
     },
     Kind {
         instructions: Instructions::AddedToAPlainClaudeRun(BUILDER),
-        model_when_left_out: Some("opus"),
         ..agent_that_changes_files(
             "builder",
             concat!(
-                "carries out one build task: writes code, proves it with a small test, makes one commit and names the test suites that are left for you to run. It runs on opus when model is left out; pass sonnet for a bug fix that comes with a diagnosis, or a small single-part change",
+                "carries out one build task: writes code, proves it with a small test, makes one commit and names the test suites that are left for you to run. Pass sonnet as its model for a bug fix that comes with a diagnosis, or a small single-part change",
                 how_an_agent_that_changes_files_is_run!()
             ),
         )
@@ -487,8 +481,7 @@ fn chosen_for_a_first_message(
         commands_the_caller_denied(arguments)?,
     );
     let folders_it_reads = folders_the_caller_named(arguments)?;
-    let model = optional_text(arguments, INPUT_THAT_SETS_THE_MODEL)?
-        .or(kind.model_when_left_out.map(str::to_owned));
+    let model = optional_text(arguments, INPUT_THAT_SETS_THE_MODEL)?;
     let effort = optional_text(arguments, INPUT_THAT_SETS_THE_EFFORT)?;
     if let Some(effort) = &effort {
         if !EFFORTS_CLAUDE_TAKES.contains(&effort.as_str()) {
@@ -1152,8 +1145,8 @@ mod tests {
     }
 
     #[test]
-    fn a_builder_runs_on_opus_unless_its_launch_names_a_model() {
-        assert_eq!(model_chosen("builder", json!({})).as_deref(), Some("opus"));
+    fn a_builder_takes_its_model_from_the_launch_or_the_settings() {
+        assert_eq!(model_chosen("builder", json!({})), None);
         assert_eq!(
             model_chosen("builder", json!({"model": "sonnet"})).as_deref(),
             Some("sonnet")
