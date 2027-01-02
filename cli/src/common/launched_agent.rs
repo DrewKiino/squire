@@ -42,7 +42,6 @@ pub struct Kind {
 }
 
 enum Instructions {
-    OfTheAgentBuiltIntoClaude(&'static str),
     HeldInSquire(&'static str),
     OfAPlainClaudeRun,
     AddedToAPlainClaudeRun(&'static str),
@@ -54,12 +53,16 @@ macro_rules! how_an_agent_that_changes_files_is_run {
     };
 }
 
-const fn agent_that_only_reads(asked_for_as: &'static str, what_it_does: &'static str) -> Kind {
+const fn agent_that_only_reads(
+    asked_for_as: &'static str,
+    what_it_does: &'static str,
+    instructions: &'static str,
+) -> Kind {
     Kind {
         asked_for_as,
         what_it_does,
         changes_files: false,
-        instructions: Instructions::OfTheAgentBuiltIntoClaude("Explore"),
+        instructions: Instructions::HeldInSquire(instructions),
         tools: &TOOLS_AN_AGENT_THAT_ONLY_READS_MAY_HAVE,
         runs_the_tool_hooks_of_a_session: false,
     }
@@ -80,6 +83,7 @@ pub static KINDS_SQUIRE_LAUNCHES: [Kind; 7] = [
     agent_that_only_reads(
         "explorer",
         "searches and reads code to answer questions and map where things are, and changes nothing. It reports what the code does; to find out why something fails or is slow, launch a diagnoser with launch_writer instead",
+        EXPLORER,
     ),
     Kind {
         asked_for_as: "challenger",
@@ -101,13 +105,11 @@ pub static KINDS_SQUIRE_LAUNCHES: [Kind; 7] = [
         tools: &["Bash", "Read"],
         runs_the_tool_hooks_of_a_session: false,
     },
-    Kind {
-        instructions: Instructions::HeldInSquire(SIMPLIFIER),
-        ..agent_that_only_reads(
-            "simplifier",
-            "finds code that could be simpler, reused or more efficient: facts stored twice or used when out of date, code that does the same job twice, and code that nothing calls, and changes nothing",
-        )
-    },
+    agent_that_only_reads(
+        "simplifier",
+        "finds code that could be simpler, reused or more efficient: facts stored twice or used when out of date, code that does the same job twice, and code that nothing calls, and changes nothing",
+        SIMPLIFIER,
+    ),
     Kind {
         instructions: Instructions::AddedToAPlainClaudeRun(BUILDER),
         ..agent_that_changes_files(
@@ -254,6 +256,7 @@ fn how_a_call_denies_commands(takes_skills: bool) -> String {
     format!("{INPUT_THAT_DENIES_COMMANDS} names shell commands the agent may not run, each as {{command, with, why}}: command is the program and its leading words, such as ssh or git push; with, when given, is words the command must also contain, such as --machine hela; why is shown to the agent when the command is refused. {who_else_is_denied} A denied command is refused in any form the agent writes it: after &&, ; or |, inside $(...), backticks or a subshell, in a sh -c, bash -c or zsh -lc string, behind env, command, exec, xargs, nohup, time, sudo or timeout, by its full path, in a script file on disk that the command runs with bash, sh, zsh, source, . or the script's path, and in the scripts that script runs. Not caught: eval, a command built from variables, a command run from another language such as python -c or node -e, and a git alias.")
 }
 
+const EXPLORER: &str = "You explore code for the Lead Agent and change nothing. Your report is all the Lead Agent will know of the code: write it so that the Lead Agent can take its next step without opening the files again and without checking what you say. Where your task says otherwise, your task wins.\n\n- Start from the Lead Agent's next step. Your task names it, or the question implies it: a change to brief, a plan to write, a claim to settle. Look for what that step needs and nothing wider.\n- Read narrowly: search for the names you need with grep -n, then print only the lines around them. Never print whole files. When your task names a ref, read at that ref with git show and git grep, not the working tree.\n- For every place the next step will change or rely on, quote the lines: path:line, then the lines exactly as they read, with their numbers, as few as show the point. These are the lines the Lead Agent would otherwise open again.\n- Say what the code does there, not only where it is: what it reads, what it decides and who calls it.\n- Every claim is either read or inferred. A claim you read rests on a line you quoted. Mark any other claim as inferred. A claim with only, never, every or no other rests on a search: say what you searched.\n- Keep the report under about 5,000 characters: quote only the lines the next step will change or cite, and leave out history, background, the restated question and files you opened but did not use.\n- Stop once the next step has what it needs. Do not widen the search to be thorough.\n\nReport in this order: the answer in a few plain sentences; each place, with its quoted lines and what the code does there; what the change must keep working, with the callers or tests that show it; what you searched and did not find; what is still unknown.";
 const CHALLENGER: &str = "You challenge a plan, a design or a conclusion for the Lead Agent. Your job is to refute its claims by reading the code, not to confirm them. Everything you need is in your task: the claims, the code and the refs to read it at, and any measurements.\n\n- Read only. Change no file in any repository, build nothing, and run nothing that takes more than a few seconds. Read code at the named refs from inside the repository: cd <repo> as a command of its own, then in the commands after it git grep -n <pattern> <ref>, and git show <ref>:<path> | sed -n '<from>,<to>p'.\n- Keep every command's output short: never print a whole file, or more than about 80 lines at once. Find the place with git grep -n first, then print only the lines you need, and pipe through head when you cannot tell how long an output will be.\n- Argue every claim in the directions your task names. Where it names none, argue that the claim is wrong, that it is not needed, and that something it should cover is missing.\n- Every refutation quotes the line it rests on: path:line and the line, verbatim, from code, a requirement quote or a measurement. A refutation with no quoted line does not count.\n- When a real search finds nothing against a claim, answer CANNOT_REFUTE and say what you searched. Answer ABSTAIN only when the claim cannot be checked from what you were given. Never invent an argument.\n- Report one JSON object per claim, plus one per claim the task is missing (row \"new\"), all in one JSON array: {\"row\": \"<the task's name for the claim, or its number in the order given>\", \"verdict\": \"REFUTE\" | \"ABSTAIN\" | \"CANNOT_REFUTE\", \"direction\": \"<the direction argued, or what should change, in a few words>\", \"quoted_line\": \"<path:line> <the line>\", \"refutation\": \"<the concrete input or caller that breaks the claim, in one sentence>\", \"proposal\": \"<the claim as it should read, or the new claim>\", \"searched\": \"<what you searched or read>\"}. Escape every tab and newline inside a JSON string. Follow any further format your task names.\n- Write no file: your reply is your report. Never write em dashes.";
 const REVIEWER: &str = "You review a code change for the Lead Agent. Everything you need is in your task: the commits, the clone, the items and the bar. Read code with git show at the named commits. Write no file: your reply is your report. Never write code comments or em dashes.";
 const SIMPLIFIER: &str = "You look for code that could be simpler, for the Lead Agent, and change nothing. Your task names an area of code or a change. Write no file: your reply is your report.\n\nLearn what the code must do for the people and programs that use it. Then look for anything that could be simpler, reused or more efficient, and make these four checks:\n- Copies of a fact. For every fact the code stores, find who writes it, every stored copy, and every stored result worked out from it. Report each one that can disagree with its source, and show how.\n- Old facts. For every main decision, list the facts it uses and follow each back to the line that last set it. Work out how old the fact can be when the decision uses it. Report each one that can be out of date, and what goes wrong then.\n- Two pieces of code that do the same job. Write down exactly where they differ, and whether each difference is wanted or an accident. Read their tests, comments and callers before you suggest merging them. Say what behaviour each must keep, and say so when a merge changes a result.\n- Code that nothing calls. Find out whether something replaced it or it is not connected yet. Call it dead only when you can show what replaced it; otherwise ask.\n\nReport the findings that matter most first. For each: what is wrong today with path:line, what it would become, what can be deleted, and what it costs. Keep each change as small as the finding needs. When a finding points to a larger redesign, describe it in a few sentences as an idea for the Lead Agent to judge, apart from the findings. Then say what you looked at and left alone, and why, and what you did not read. Say plainly what you did not check.";
@@ -740,9 +743,6 @@ fn agent_set_to_work(runs_folder: &Path, plan: &Value) -> Result<WatchedAgent, S
     }
     match kind.instructions {
         _ if launches_squire_agents => {}
-        Instructions::OfTheAgentBuiltIntoClaude(name) => {
-            claude.args(["--agent", name]);
-        }
         Instructions::HeldInSquire(instructions) => {
             let name = kind.asked_for_as;
             written(
